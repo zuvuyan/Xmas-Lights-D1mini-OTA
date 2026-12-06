@@ -37,7 +37,7 @@ All of these are addressed in the current firmware. **They are compile-verified 
 
 ## Planned features
 
-1. Web UI **controls** (pattern, colours, brightness, on/off) at `xmas8266.local`. The live **status page** (power estimate, brightness, limiter, peak) is already there, and it now has a **scrolling-text box** (up to 30 characters, kept in RAM, back to "Merry Xmas!" on restart); see [build-and-flash.md](build-and-flash.md#live-status-page). Still to do: keep the custom text across restarts (LittleFS or EEPROM), and a password.
+1. Web UI **controls** (colours, brightness, on/off) at `xmas8266.local`. The live **status page** (power estimate, brightness, limiter, peak) is already there, and it now has a **scrolling-text box** (up to 30 characters) and a **pattern dropdown** (Auto cycle, or repeat one of the five strip patterns). Both are kept in RAM and return to their defaults ("Merry Xmas!", Auto cycle) on restart; see [build-and-flash.md](build-and-flash.md#live-status-page). Still to do: keep the settings across restarts (LittleFS or EEPROM; deliberately not wanted for now), and a password (low priority: nobody else is on the builder's WiFi).
 2. NTP-based schedule (on at dusk / off at night) and "days until Christmas" message.
 3. More matrix animations (snow, twinkle, icons), settings stored in LittleFS.
 4. MQTT / Home Assistant integration.

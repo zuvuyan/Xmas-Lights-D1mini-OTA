@@ -198,6 +198,11 @@ enum  pattern { NONE, RAINBOW_CYCLE, THEATER_CHASE, COLOR_WIPE, SCANNER, FADE };
 enum  direction { FORWARD, REVERSE };
 
 int patternindex = 0;  // Holds current pattern number (for cycling in callback)
+// Which pattern the strip chain runs. 0 = auto: cycle through all the patterns
+// in turn. 1..5 (RAINBOW_CYCLE..FADE) = keep repeating that one pattern. Set
+// from the web page; kept in RAM only, so the sign starts in auto after a
+// power-up or reset.
+int patternMode = 0;
 
 // NeoPattern Class - derived from the Adafruit_NeoPixel class
 class NeoPatterns : public Adafruit_NeoPixel
@@ -515,6 +520,7 @@ class NeoPatterns : public Adafruit_NeoPixel
 /////////////////////  END CLASS /////////////////////////
 
 void StickComplete();
+void startPattern(int index);
 
 // Define a NeoPattern for the stick
 //  as well as some completion routines
@@ -661,9 +667,9 @@ void setMessage(String text)
 // Live readings, served from http://xmas8266.local/ (or the sign's IP): the
 // firmware's current estimates, brightness, the pot's raw reading, the limiter
 // state, and a box to compare the estimate with a meter reading. It also has a
-// box to change the scrolling text.
+// box to change the scrolling text and a dropdown to choose the strip pattern.
 // There is no password: anyone on your WiFi can view it, press "Reset peak",
-// and change the text.
+// change the text and change the pattern.
 #define D1_MINI_MA 80  // typical D1 Mini current, added to the LED estimate on the page
 
 ESP8266WebServer server(80);
@@ -704,6 +710,16 @@ button{font-size:.9rem;padding:.25rem .6rem}
 <tr><td>Pattern</td><td id="pat"></td></tr>
 <tr><td>Uptime / WiFi / free memory</td><td><span id="up"></span> &middot; <span id="rssi"></span> dBm &middot; <span id="heap"></span> B</td></tr>
 </table>
+<h1 style="margin-top:1rem">Pattern</h1>
+<div><select id="patsel" style="width:100%;font-size:1rem;padding:.3rem">
+<option value="auto">Auto cycle (all patterns in turn)</option>
+<option value="1">Rainbow cycle</option>
+<option value="2">Theater chase</option>
+<option value="3">Color wipe</option>
+<option value="4">Scanner</option>
+<option value="5">Fade</option>
+</select> <span id="patst" class="small"></span></div>
+<div class="small">Pick one pattern to repeat it with fresh colours each time, or Auto cycle to go through all five. The sign starts on Auto cycle whenever it restarts.</div>
 <h1 style="margin-top:1rem">Scrolling text</h1>
 <div><input id="msg" type="text" maxlength="30" style="width:100%;box-sizing:border-box" placeholder="Merry Xmas!"></div>
 <div style="margin-top:.4rem"><button id="msgset">Set text</button> <span id="msgst" class="small"></span></div>
@@ -751,7 +767,19 @@ async function setMsg(){
 }
 $('msgset').addEventListener('click',setMsg);
 $('msg').addEventListener('keydown',e=>{if(e.key==='Enter')setMsg();});
-loadMsg();tick();setInterval(tick,1000);
+async function loadPat(){
+ try{$('patsel').value=(await(await fetch('/pattern',{cache:'no-store'})).text()).trim();}catch(e){}
+}
+async function setPat(){
+ $('patst').textContent='sending...';
+ try{
+  const r=await fetch('/pattern',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'mode='+encodeURIComponent($('patsel').value)});
+  const t=(await r.text()).trim();
+  if(r.ok){$('patsel').value=t;$('patst').textContent='set';}else{$('patst').textContent='failed';}
+ }catch(e){$('patst').textContent='failed';}
+}
+$('patsel').addEventListener('change',setPat);
+loadMsg();loadPat();tick();setInterval(tick,1000);
 </script></body></html>)rawliteral";
 
 void handleRoot()
@@ -808,6 +836,46 @@ void handleMessagePost()
     server.send(200, "text/plain", message);
 }
 
+// The pattern mode as the page's dropdown values: "auto" or "1".."5"
+String patternModeText()
+{
+    return (patternMode == 0) ? String("auto") : String(patternMode);
+}
+
+// GET /pattern returns the current mode as plain text ("auto" or 1..5)
+void handlePatternGet()
+{
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "text/plain", patternModeText());
+}
+
+// POST /pattern with a form field "mode" ("auto" or 1..5) sets it and returns the
+// mode as accepted. A chosen pattern starts straight away; "auto" lets the
+// running pattern finish, then the rotation carries on. Anything else is
+// rejected and nothing changes.
+void handlePatternPost()
+{
+    String m = server.arg("mode");
+    m.trim();
+    int mode = -1;
+    if (m == "auto") mode = 0;
+    else if (m.length() == 1 && m[0] >= '1' && m[0] <= '5') mode = m[0] - '0';
+
+    if (mode < 0)
+    {
+        server.send(400, "text/plain", "mode must be auto or 1 to 5");
+        return;
+    }
+    patternMode = mode;
+    if (mode > 0)
+    {
+        patternindex = mode;
+        startPattern(mode);
+    }
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "text/plain", patternModeText());
+}
+
 void startWebServer()
 {
     server.on("/", HTTP_GET, handleRoot);
@@ -815,6 +883,8 @@ void startWebServer()
     server.on("/resetpeak", HTTP_POST, handleResetPeak);
     server.on("/message", HTTP_GET, handleMessageGet);
     server.on("/message", HTTP_POST, handleMessagePost);
+    server.on("/pattern", HTTP_GET, handlePatternGet);
+    server.on("/pattern", HTTP_POST, handlePatternPost);
     server.begin();
     MDNS.addService("http", "tcp", 80);  // advertise alongside the OTA service
 }
@@ -948,11 +1018,24 @@ void setstripbright() {
 // Stick Completion Callback
 void StickComplete()
 {
-    // patternindex - change to next pattern, cycling RAINBOW_CYCLE..FADE.
-    // (The original "if (patternindex > FADE) ... ++patternindex" let the
-    // index reach FADE+1, which matched no case, so Fade ran twice.)
-    patternindex = (patternindex % FADE) + 1;
-    switch(patternindex)
+    if (patternMode == 0)
+    {
+        // Auto: change to the next pattern, cycling RAINBOW_CYCLE..FADE.
+        // (The original "if (patternindex > FADE) ... ++patternindex" let the
+        // index reach FADE+1, which matched no case, so Fade ran twice.)
+        patternindex = (patternindex % FADE) + 1;
+    }
+    else
+    {
+        patternindex = patternMode;  // a pattern was chosen on the web page: repeat it
+    }
+    startPattern(patternindex);
+}
+
+// Start one of the strip patterns (RAINBOW_CYCLE..FADE) with fresh random colours
+void startPattern(int index)
+{
+    switch(index)
     {
         case RAINBOW_CYCLE:
             Stick.RainbowCycle(100, FORWARD);

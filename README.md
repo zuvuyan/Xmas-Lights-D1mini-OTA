@@ -17,7 +17,7 @@ Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the
 - A **trimmer potentiometer** sets overall brightness (smoothed, so it doesn't flicker).
 - A **push button** on the board resets (restarts) the D1 Mini. It is wired to `RST`, not to a GPIO, so the firmware does not read it.
 - **Wireless firmware updates** via ArduinoOTA (hostname `xmas8266`, port 8266), with an optional password.
-- A **live status page** at `http://xmas8266.local/` shows the power estimate, brightness, limiter state and peak, and has a box to change the scrolling text (up to 30 characters; it returns to "Merry Xmas!" when the sign restarts). No serial cable needed, and no password, so anyone on your WiFi can use it.
+- A **live status page** at `http://xmas8266.local/` shows the power estimate, brightness, limiter state and peak, and has a box to change the scrolling text (up to 30 characters) and a dropdown to pick the strip pattern (or Auto cycle through all five). Both return to their defaults ("Merry Xmas!" and Auto cycle) when the sign restarts. No serial cable needed, and no password, so anyone on your WiFi can use it.
 - A shared **power limiter** keeps the estimated load within a safe budget for the supply and wiring.
 - The lights run even if WiFi is down; the sign reconnects on its own.
 - Both the matrix and the strip are driven without blocking, using the Adafruit "multitasking" pattern (`millis()`-based updates, no `delay()` in the main loop).
