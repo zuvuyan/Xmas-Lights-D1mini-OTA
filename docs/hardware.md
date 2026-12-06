@@ -44,7 +44,7 @@ This supply can output up to **30 V**, six times what the LEDs and the D1 Mini t
 
 1. With **nothing connected**, set the output to **5.0 V** and confirm with a multimeter (the front display is only as good as its calibration).
 2. If it has a current-limit (CC) control, set it to about **4.5–5 A**, a little above the firmware's budget below. A 10 A source does not protect thin wire or small connectors; it will happily overheat them.
-3. Fit an **inline fuse** (about 5 A, fast-blow) in the positive lead to the sign, whatever the supply does.
+3. Fit an **inline fuse** (about 5 A, fast-blow) in the positive lead to the sign, whatever the supply does. For extra protection of the 3 A connectors, a resettable fuse of about 2.5–3 A in each LED power lead is a cheap option.
 4. Switch the output off (or the supply off), connect the sign, then switch on. Check polarity at the screw terminal: the board's protection against a reversed supply is **to be confirmed** (see [circuit.md](circuit.md)).
 5. The supply's current display now lets you **measure the real draw** and compare it with the firmware's estimate.
 
@@ -62,14 +62,23 @@ Estimates for the firmware at **full pot brightness** (not measurements):
 
 ### Firmware power limiter
 
-Before each frame the firmware estimates the current from the pixel data and scales the frame down if the combined matrix + strip load would exceed the **LED budget**:
+Before each frame the firmware estimates the current from the pixel data and scales the frame down if it would exceed either of two limits (constants at the top of the sketch):
 
 ```
-LED budget = lower of ( SUPPLY_MA - RESERVE_MA ,  WIRING_MA )
-           = lower of ( 10000 - 250 ,  4000 )  =  4000 mA   (defaults)
+Per device   : matrix <= DEVICE_MAX_MA (2500 mA),  strip chain <= DEVICE_MAX_MA (2500 mA)
+Combined     : matrix + strip <= lower of ( SUPPLY_MA - RESERVE_MA ,  WIRING_MA )
+                               = lower of ( 10000 - 250 ,  4000 )  =  4000 mA   (defaults)
 ```
 
-The constants are at the top of the sketch. The budget is the lower of what the supply can deliver and what the board, connectors and LED leads can carry, and with this supply it is the **wiring** that limits. `WIRING_MA` (4 A) is a cautious assumption: the wire gauge and the connector ratings (the 3-pin and red 2-pin JST connectors, the screw terminal and the veroboard tracks) have not been checked. Raise it only after confirming them, and set the supply's current limit to match. The numbers are estimates (20 mA per colour channel, 1 mA idle per pixel). Until the real draw is measured, keep the brightness pot below maximum and watch for heat in the leads and connectors.
+With this supply it is the **wiring** that limits, not the supply:
+
+| Part | Rating | Used for |
+|---|---|---|
+| LED leads | 22 AWG (stated by the builder) | Comfortable at 2.5 A. |
+| LED connectors | JST-SM, **3 A per contact** (stated by the builder) | The 5 V and GND contacts each carry the device's whole current, so each device is held to **2.5 A** (about 80 % of the rating). If the 50-pixel string is powered through the 60-pixel strip's connector, the whole 110-pixel chain is held to that 2.5 A. |
+| Shared 5 V feed (screw terminal, board rails, red 2-pin connectors) | **not checked** | `WIRING_MA` = 4 A is a cautious assumption. Raise it only after confirming the rating of these parts, and set the supply's current limit to match. |
+
+The numbers are estimates (20 mA per colour channel, 1 mA idle per pixel), not measurements. Until the real draw is measured, keep the brightness pot below maximum and feel the leads and connectors for heat after a few minutes at full brightness.
 
 At several amps a 5 V rail droops along thin leads, and whites turn yellow-pink toward the end of a long run. If you see that, feed 5 V into the far end of the strip chain as well.
 
@@ -87,7 +96,7 @@ The ESP8266 outputs 3.3 V logic; WS2812 pixels powered from 5 V formally want �
 
 ## Connectors
 
-Photos show 3-pin black JST-SM style connectors on the data/power leads of the LED products (these come fitted to the BTF strips) and red 2-pin JST connectors carrying 5 V.
+The 3-pin black connectors on the data/power leads of the LED products (fitted to the BTF strips) are **JST-SM, rated 3 A per contact**, with **22 AWG** leads. The red 2-pin connectors seen in the photos appear to carry 5 V; their type and rating are **not yet confirmed**.
 
 ## Mechanical
 

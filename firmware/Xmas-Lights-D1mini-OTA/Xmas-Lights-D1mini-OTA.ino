@@ -88,16 +88,22 @@ uint8_t appliedBrightness = 0; // last value given to setBrightness()
 // Estimates are approximate (WS2812B: ~20 mA per colour channel at full, ~1 mA
 // idle per pixel); tune the constants below for your hardware.
 //
-// The budget is the LOWER of what the supply can deliver and what the board,
-// connectors and LED leads can safely carry. With the 10 A bench supply the
-// wiring, not the supply, is the limit: a 10 A source can overheat thin wire
-// or small connectors long before it trips. WIRING_MA is a conservative
-// assumption, not a measured or rated value: raise it only after checking the
-// wire gauge and connector ratings, and set the supply's own current limit
-// (CC) to match.
+// Two limits apply. With the 10 A bench supply the wiring, not the supply, is
+// the limit: a 10 A source can overheat wire or small connectors long before
+// it trips.
+//  1. DEVICE_MAX_MA: each LED device (the matrix, and the strip chain) is
+//     powered through a JST-SM connector rated 3 A per contact, with 22 AWG
+//     leads. The 5 V and GND contacts each carry the device's whole current,
+//     so each device is held to 2.5 A (about 80% of the connector rating).
+//  2. LED_BUDGET_MA: the combined matrix + strip load is held to the lower of
+//     what the supply can deliver and WIRING_MA, the shared feed (screw
+//     terminal, board 5 V/GND rails, red 2-pin connectors). WIRING_MA is a
+//     cautious ASSUMPTION; those parts have not been checked. Raise it only
+//     after verifying them, and set the supply's own current limit (CC) to match.
 #define SUPPLY_MA       10000  // rated supply current (30 V 10 A bench supply, set to 5 V)
 #define RESERVE_MA        250  // D1 Mini (WiFi bursts), wiring and margin
-#define WIRING_MA        4000  // what the board, connectors and LED leads can carry (assumed)
+#define WIRING_MA        4000  // shared 5 V feed on the board (assumed)
+#define DEVICE_MAX_MA    2500  // per device: JST-SM 3 A rating, derated
 #define LED_BUDGET_MA    (((SUPPLY_MA - RESERVE_MA) < WIRING_MA) ? (SUPPLY_MA - RESERVE_MA) : WIRING_MA)
 #define MA_PER_CHANNEL     20  // full-scale current of one colour channel
 #define MA_IDLE_PER_PIXEL   1  // quiescent current of one pixel
@@ -132,11 +138,13 @@ uint32_t limitCurrent(Adafruit_NeoPixel &px, uint32_t allowedMa)
     return ma;
 }
 
-// What one device may use, given what the other currently uses (never below 1/4 of the budget)
+// What one device may use: what the combined budget leaves after the other device
+// (never below 1/4 of the budget), and never more than its own connector allows.
 uint32_t allowanceMa(uint32_t otherMa)
 {
     uint32_t a = (otherMa < LED_BUDGET_MA) ? (LED_BUDGET_MA - otherMa) : 0;
-    return (a > LED_BUDGET_MA / 4) ? a : LED_BUDGET_MA / 4;
+    if (a < LED_BUDGET_MA / 4) a = LED_BUDGET_MA / 4;
+    return (a < DEVICE_MAX_MA) ? a : DEVICE_MAX_MA;
 }
 
 // Limited show() for the matrix
