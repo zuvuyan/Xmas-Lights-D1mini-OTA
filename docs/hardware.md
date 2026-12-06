@@ -45,7 +45,7 @@ This supply can output up to **30 V**, six times what the LEDs and the D1 Mini t
 
 1. With the sign **disconnected** and the supply's **output switch off**, set the voltage to **5.0 V** and the current limit (see step 2). Then switch the output **on** and confirm 5.0 V with a multimeter (the front display is only as good as its calibration). Switch the output off again.
 2. Set the **current limit (CC)** to about **3.3–3.5 A**, just above the firmware's total (see below). A 10 A source does not protect veroboard tracks, thin wire or small connectors; it will happily overheat them. With the limit set this low, a short circuit is held to a current the tracks can survive briefly (the voltage collapses instead).
-3. Fit an **inline fuse of about 3.15 A** in the positive lead to the sign, whatever the supply does. It must be sized for the weakest part, the veroboard track, not for the supply. For extra protection of the 3 A connectors, a resettable fuse of about 2.5 A in each LED power lead is a cheap option.
+3. Fit an **inline fuse of about 3.15 A** in the positive lead to the sign, whatever the supply does. It must be sized for the weakest part (the veroboard track, or the slide switch if it is rated lower), not for the supply. For extra protection of the 3 A connectors, a resettable fuse of about 2.5 A in each LED power lead is a cheap option.
 4. With the output switch **off**, connect the sign (check polarity at the screw terminal: the board's protection against a reversed supply is **to be confirmed**, see [circuit.md](circuit.md)), then switch the output **on**. Use the output switch, not the plug, to power the sign up and down; connect and disconnect only with the output off.
 5. **Check the voltage at the board under load.** The 22 SWG feed leads have about 43 mΩ per metre per conductor, so with the sign drawing current the board sees less than the supply's display shows:
 
@@ -89,7 +89,8 @@ With this supply it is the **wiring** that limits, not the supply:
 | LED leads | 22 AWG (stated by the builder) | Comfortable at 2.5 A. |
 | Supply feed leads | 22 SWG (0.71 mm, about 0.40 mm², slightly thicker than 22 AWG), banana clips at the supply end (stated by the builder) | Comfortable at 3 A; the voltage drop is the issue, see below. |
 | LED connectors | JST-SM, **3 A per contact** (stated by the builder) | The 5 V and GND contacts each carry the device's whole current, so each device is held to **2.5 A** (about 80 % of the rating). If the 50-pixel string is powered through the 60-pixel strip's connector, the whole 110-pixel chain is held to that 2.5 A. |
-| **Veroboard copper tracks** carrying 5 V and GND (stated by the builder) | about **2.5–3 A** for one unreinforced track (estimate, see below) | **The weakest link.** `WIRING_MA` is **3 A for the whole board**, including the D1 Mini (`RESERVE_MA`, 250 mA), leaving **2.75 A for the LEDs**. |
+| **Slide switch** in series with the 5 V feed (stated by the builder: it disconnects the supply terminals from the rest of the board) | **unknown**; many small PCB slide switches are rated only about 0.3–0.5 A (some 1 A) | **Possibly the weakest link, and a fire risk if under-rated.** It carries the whole board current. See [Slide switch](#slide-switch-in-the-5-v-feed). |
+| **Veroboard copper tracks** carrying 5 V and GND (stated by the builder) | about **2.5–3 A** for one unreinforced track (estimate, see below) | The weakest link *that has been rated*. `WIRING_MA` is **3 A for the whole board**, including the D1 Mini (`RESERVE_MA`, 250 mA), leaving **2.75 A for the LEDs**. **This assumes the slide switch is rated for it.** |
 | Screw terminal, red 2-pin connectors | not checked | Typical blue 2-way terminals are rated well above 3 A. The red connectors' type is unconfirmed. |
 
 The numbers are estimates (20 mA per colour channel, 1 mA idle per pixel), not measurements. Until the real draw is measured, keep the brightness pot below maximum and feel the leads and connectors for heat after a few minutes at full brightness.
@@ -103,6 +104,20 @@ Good practice used (or to use) with long WS2812 runs:
 - A small series resistor (~330–470 Ω) in each data line close to the first pixel (the board has two resistors in this area — to be confirmed).
 - Power the strips from the 5 V rail directly (the photos show two-pin red JST leads that appear to do this — to be confirmed), not through the D1 Mini's USB port.
 - Common ground between the D1 Mini and every strip.
+
+### Slide switch in the 5 V feed
+
+The board's slide switch is wired **in series with the 5 V feed**: with it off, the supply terminals are disconnected from the rest of the veroboard (D1 Mini, USB breakout and LEDs included). So it carries the full board current, up to about 3 A at the firmware's limit.
+
+**Action needed:** read the rating printed on the switch body or its packaging. It looks like a small metal-bodied PCB slide switch; parts of that size are often rated only **0.3–0.5 A**. Contacts passing several times their rating overheat and can melt, and this board is wrapped in tinsel. Until the rating is confirmed, keep the pot well below maximum and check the switch for warmth.
+
+Options, best first:
+
+1. **Bypass it.** The bench supply already has an **output on/off switch**, so the board switch is redundant. Replace it with a wire link (or leave the switch fitted but permanently *on* with a jumper across its two outer pins), and power the sign up and down with the supply's output switch.
+2. **Replace it** with a switch (slide, toggle or rocker) rated for **5 A or more at 5 V DC**.
+3. **Keep it** only if its marked rating is at least about 4 A (DC), and never operate it while the LEDs are lit.
+
+If you keep a low-rated switch, tell me its rating and I will lower the firmware limit to suit it (the combined LED budget would drop to roughly the switch rating minus the D1 Mini's share).
 
 ### Veroboard power tracks
 

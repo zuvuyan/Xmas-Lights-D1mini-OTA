@@ -27,6 +27,7 @@ All of these are addressed in the current firmware. **They are compile-verified 
 
 ## Hardware improvements
 
+- **Slide switch in the 5 V feed: confirm its rating, then bypass or replace it** (the bench supply's output switch makes it redundant); see [hardware.md](hardware.md#slide-switch-in-the-5-v-feed). Do this before running at high brightness.
 - **Reinforce the 5 V and GND runs on the veroboard** (wire along the tracks, or parallel tracks) before raising `WIRING_MA`; see [hardware.md](hardware.md#veroboard-power-tracks).
 - Add an inline 3.15 A fuse to the supply lead and, optionally, resettable fuses in each LED power lead.
 

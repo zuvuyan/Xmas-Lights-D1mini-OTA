@@ -101,7 +101,10 @@ uint8_t appliedBrightness = 0; // last value given to setBrightness()
 //     (about 1.0-1.2 mm wide between the holes) carries roughly 2.5-3 A for a
 //     10-20 C temperature rise (IPC-2221 estimate; thinner copper carries
 //     less), so WIRING_MA is 3 A for the whole board, D1 Mini included. The
-//     board is wrapped in tinsel, so don't push this. To go higher, first
+//     board is wrapped in tinsel, so don't push this. NOTE: the board's slide
+//     switch is in series with this feed and its rating is UNKNOWN (small
+//     slide switches are often only 0.3-0.5 A). Confirm, bypass or replace it
+//     (see docs/hardware.md) and, if it stays, lower WIRING_MA to suit it. To go higher, first
 //     reinforce the 5 V and GND runs (tin them heavily, or solder 22 AWG
 //     wire along them, or bridge parallel tracks), then raise WIRING_MA and
 //     set the supply's own current limit (CC) to match.
