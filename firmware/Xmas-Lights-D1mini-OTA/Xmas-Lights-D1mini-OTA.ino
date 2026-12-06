@@ -67,6 +67,16 @@ uint16_t messageWidth = 0;  // pixel width of MESSAGE, measured in setup()
 // reading A0 for brightness
 const int analogInPin = A0;  // ESP8266 Analog Pin ADC0 = A0
 int sensorValue = 0;  // value read from the pot
+
+// Brightness control. Adafruit_NeoPixel::setBrightness() rescales the pixel
+// data already stored in the buffer, so calling it constantly (as the original
+// did, every loop, with a noisy ADC value) slowly degrades colours. Instead the
+// pot is sampled at a modest rate, smoothed, and setBrightness() is only called
+// when the result has genuinely moved.
+#define BRIGHT_SAMPLE_MS  20   // pot sample interval
+#define BRIGHT_HYSTERESIS  3   // minimum change (0-255 scale) before re-applying
+int32_t adcAverage16 = 0;      // exponential moving average of the ADC, x16
+uint8_t appliedBrightness = 0; // last value given to setBrightness()
   
 ///////////////////////////////////////////////////////////////////////////
 
@@ -455,6 +465,8 @@ void setup()
     //Ring2.Color1 = Ring1.Color1;
   	Stick.setBrightness(50); // Set BRIGHTNESS to about 1/5 (max = 255)
     Stick.Scanner(255, 55);
+
+    initBrightness(); // start at the pot's current setting
 }
 
 //Declarations for matrix
@@ -534,13 +546,39 @@ void loop()
 }
 //////////////////////////  END LOOP  //////////////////////
 
-// Set LED strip/matrix brightness function
-void setstripbright() {  
-  // Set strip brightness
+// Give the same brightness to both the strip chain and the matrix
+void applyBrightness(uint8_t b) {
+  appliedBrightness = b;
+  Stick.setBrightness(b);
+  matrix.setBrightness(b);
+}
+
+// Convert the smoothed ADC value (0-1023, x16) to a 0-255 brightness
+uint8_t potBrightness() {
+  return (uint8_t)map(adcAverage16, 0, 1023L * 16, 0, 255);
+}
+
+// Seed the smoother so the sign starts at the pot's brightness, not at 0
+void initBrightness() {
+  adcAverage16 = (int32_t)analogRead(analogInPin) * 16;
+  applyBrightness(potBrightness());
+}
+
+// Set LED strip/matrix brightness from the pot (call every loop; it is rate-limited)
+void setstripbright() {
+  static unsigned long lastSample = 0;
+  if (millis() - lastSample < BRIGHT_SAMPLE_MS) return;
+  lastSample = millis();
+
   sensorValue = analogRead(analogInPin);
-  Stick.setBrightness(map(sensorValue, 0, 1023, 0, 255));
-  matrix.setBrightness(map(sensorValue, 0, 1023, 0, 255));
- 
+  adcAverage16 += ((int32_t)sensorValue * 16 - adcAverage16) / 8;  // smooth
+
+  uint8_t target = potBrightness();
+  int diff = (int)target - (int)appliedBrightness;
+  // Ignore small wobble, but always allow the pot to reach its end stops
+  if (abs(diff) >= BRIGHT_HYSTERESIS || (diff != 0 && (target == 0 || target == 255))) {
+    applyBrightness(target);
+  }
 }
 
 //------------------------------------------------------------
