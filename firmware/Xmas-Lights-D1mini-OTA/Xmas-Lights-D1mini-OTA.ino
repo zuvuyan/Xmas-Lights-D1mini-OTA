@@ -79,16 +79,24 @@ char message[MESSAGE_MAX + 1] = DEFAULT_MESSAGE;
 
 // What is actually scrolling right now. Normally the message; with the "also
 // show the time and days to Xmas" box ticked (showClockMsg) it rotates, one pass
-// each, through the message, the time and the days to Xmas. Also RAM only (off
-// after a restart).
+// each, through the message, the time and the days to Xmas. With the "random
+// animation" box ticked (showAnimations) one of the matrix animations is added
+// at the end of that rotation. Both are RAM only (off after a restart).
 bool showClockMsg = false;
-uint8_t shownPhase = 0;  // 0 = the message, 1 = the time, 2 = days to Xmas
+bool showAnimations = false;
+#define PHASE_TEXT 0  // the message
+#define PHASE_TIME 1  // the time
+#define PHASE_DAYS 2  // days to Xmas
+#define PHASE_ANIM 3  // a random matrix animation (not scrolling text)
+uint8_t shownPhase = PHASE_TEXT;
 char shownText[40] = DEFAULT_MESSAGE;
 uint16_t messageWidth = 0;  // pixel width of shownText, measured by measureShown()
 
 bool clockIsSet();             // defined with the schedule, below
-void advanceShownText();       // choose the next thing to scroll (defined below)
+void advanceShownText();       // choose the next thing to show (defined below)
 void restartShownText();       // go back to the message and restart the scroll
+void startAnimation();         // pick and start a random animation (defined below)
+void animationUpdate();        // draw the next animation frame when it is due
 
 // Measure the text so the scroll limit follows it
 void measureShown()
@@ -615,6 +623,8 @@ void setup()
 
     restartShownText();  // so the scroll limit follows the text
 
+    randomSeed(ESP.random());  // different random colours and animations after every restart
+
     // Kick off a pattern
     //Ring1.TheaterChase(Ring1.Color(255,255,0), Ring1.Color(0,0,50), 100);
     //Ring2.RainbowCycle(3);
@@ -631,9 +641,302 @@ int pass = 0;
 uint32_t color = 255; 
 unsigned long mlastUpdate = millis(); // last update of matrix position
 
+///////////////////////////////////////////////////////////////////////////
+// Matrix animations
+//
+// With "Also add a random animation" ticked, one of these runs for about 10 s
+// (the sleigh until it has crossed the matrix) at the end of each rotation of
+// the scrolling text, then the rotation starts again. They are drawn from
+// small pixel-art pictures: letters are colours (see artColor()), '.' is off.
+// '*' is the twinkling star and 'o' the blinking baubles.
+#define ANIM_MS 10000UL   // how long each animation runs
+#define SLEIGH_W 31       // width of the sleigh picture
+
+enum { ANIM_LINEUP, ANIM_SLEIGH, ANIM_GARLAND, ANIM_SNOW, ANIM_TWINKLE, ANIM_FIREWORKS, ANIM_COUNT };
+const char* const ANIM_NAMES[ANIM_COUNT] = {
+    "festive lineup", "sleigh run", "holly garland", "snowfall", "twinkle", "fireworks" };
+const uint16_t ANIM_INTERVAL_MS[ANIM_COUNT] = { 120, 130, 120, 100, 100, 90 };  // frame time
+
+// Candy cane, tree with star and baubles, present, snowman (32 x 8)
+const char* const ART_LINEUP[8] = {
+    ".RWR......*.......Y..Y.....UUU..",
+    "W...R....GGG.......YY......W.W..",
+    "R...W...GGoGG....RRYYRR....WOW..",
+    "...R.....GGG.....RRYYRR....RRR..",
+    "...W...GGGGoGG...YYYYYY...WWWWW.",
+    "...R..GoGGGGGoG..RRYYRR...WWRWW.",
+    "...W.....BBB.....RRYYRR..WWWWWWW",
+    "...R.....BBB.....RRYYRR...WWWWW.",
+};
+// Reindeer pulling the sleigh, facing left, in two galloping frames
+const char* const ART_SLEIGH_A[8] = {
+    "B.B......B.B...........W.......",
+    ".B........B...........RR.......",
+    "RBB......BBB..........WW.BB....",
+    ".BBBBBB...BBBBBB......RRRBBB...",
+    "..BBBBBBR..BBBBBBRRRRRRRRRRRR..",
+    "..BBBBBB...BBBBBB.....RRRRRRRR.",
+    "..B..B.....B..B......YYYYYYYYYY",
+    ".B....B...B....B.....Y........Y",
+};
+const char* const ART_SLEIGH_B[8] = {
+    "B.B......B.B...........W.......",
+    ".B........B...........RR.......",
+    "RBB......BBB..........WW.BB....",
+    ".BBBBBB...BBBBBB......RRRBBB...",
+    "..BBBBBBR..BBBBBBRRRRRRRRRRRR..",
+    "..BBBBBB...BBBBBB.....RRRRRRRR.",
+    "...B..B.....B..B.....YYYYYYYYYY",
+    "..B....B...B....B....Y........Y",
+};
+// One holly and berries tile, 8 wide, repeats seamlessly
+const char* const ART_HOLLY[8] = {
+    "..G.....",
+    ".GGG.RR.",
+    "GGGGGRR.",
+    ".GGG....",
+    "..G.....",
+    "........",
+    "........",
+    "........",
+};
+
+uint8_t       animKind = 0;
+uint8_t       lastAnimKind = 255;   // so the same animation is not picked twice running
+unsigned long animStartMs = 0;
+unsigned long animLastMs = 0;
+uint16_t      animStep = 0;         // frames drawn so far
+
+#define FLAKES 16
+struct Flake { int8_t x; int8_t y; uint8_t speed; uint8_t cnt; };  // speed = frames per row
+Flake flakes[FLAKES];
+
+uint8_t twLevel[256];  // twinkle: brightness of each matrix pixel (0 = off)
+uint8_t twHue[256];    // twinkle: its colour on the wheel
+
+uint8_t fwState = 0;   // fireworks: 0 rocket rising, 1 burst, 2 pause
+int8_t  fwX = 16, fwY = 7, fwTop = 2;
+uint8_t fwAge = 0, fwHue = 0;
+const int8_t FW_DX[12] = { 4, 3, 2, 0, -2, -3, -4, -3, -2, 0, 2, 3 };    // burst directions
+const int8_t FW_DY[12] = { 0, 2, 3, 3, 3, 2, 0, -2, -3, -3, -3, -2 };    // (an ellipse, wider than tall)
+
+// Colour for a letter in the pictures (0 = leave the pixel off)
+uint16_t artColor(char ch, uint16_t step, int col)
+{
+    switch (ch)
+    {
+        case 'R': return matrix.Color(200, 0, 0);
+        case 'G': return matrix.Color(0, 110, 0);
+        case 'W': return matrix.Color(90, 90, 110);
+        case 'Y': return matrix.Color(200, 150, 0);
+        case 'B': return matrix.Color(80, 30, 0);
+        case 'U': return matrix.Color(0, 50, 200);
+        case 'O': return matrix.Color(200, 70, 0);
+        case '*':  // the star twinkles
+        {
+            const uint8_t s = (step / 3) % 4;
+            return (s == 0) ? matrix.Color(255, 255, 200) : (s == 2) ? matrix.Color(120, 90, 0) : matrix.Color(220, 170, 0);
+        }
+        case 'o':  // baubles take turns to change colour
+        {
+            const uint8_t s = ((step / 6) + col) % 3;
+            return (s == 0) ? matrix.Color(220, 0, 0) : (s == 1) ? matrix.Color(0, 50, 220) : matrix.Color(220, 170, 0);
+        }
+    }
+    return 0;
+}
+
+// Draw a picture w pixels wide. As a sprite (tile false) its left edge is at
+// column xOff; as a tile (true) it repeats and xOff says how far it has drifted
+// left. yOff moves it down. Pixels outside the matrix are clipped.
+void drawArt(const char* const* rows, int w, int xOff, int yOff, bool tile)
+{
+    for (int r = 0; r < 8; r++)
+    {
+        const char* s = rows[r];
+        for (int c = 0; c < matrix.width(); c++)
+        {
+            const int sc = tile ? ((c + xOff) % w) : (c - xOff);
+            if (sc < 0 || sc >= w) continue;
+            const uint16_t col = artColor(s[sc], animStep, c);
+            if (col) matrix.drawPixel(c, r + yOff, col);
+        }
+    }
+}
+
+// A colour from the wheel at the given brightness (0-255), as a matrix colour
+uint16_t wheelColor(uint8_t hue, uint8_t level)
+{
+    const uint32_t c = Stick.Wheel(hue);
+    return matrix.Color((Stick.Red(c) * level) >> 8, (Stick.Green(c) * level) >> 8, (Stick.Blue(c) * level) >> 8);
+}
+
+void newRocket()
+{
+    fwState = 0;
+    fwX = random(4, 28);
+    fwY = 7;
+    fwTop = random(1, 4);
+    fwHue = random(256);
+}
+
+// Pick a random animation (never the same one twice in a row) and set it up
+void startAnimation()
+{
+    uint8_t k;
+    do { k = random(ANIM_COUNT); } while (k == lastAnimKind);
+    animKind = lastAnimKind = k;
+    animStartMs = millis();
+    animLastMs = animStartMs - 1000;  // draw the first frame straight away
+    animStep = 0;
+
+    if (k == ANIM_SNOW)
+    {
+        for (int i = 0; i < FLAKES; i++)
+        {
+            flakes[i].x = random(32);
+            flakes[i].y = random(-8, 8);   // negative = not on the matrix yet
+            flakes[i].speed = random(2, 5);
+            flakes[i].cnt = 0;
+        }
+    }
+    else if (k == ANIM_TWINKLE)
+    {
+        memset(twLevel, 0, sizeof(twLevel));
+    }
+    else if (k == ANIM_FIREWORKS)
+    {
+        newRocket();
+    }
+    snprintf(shownText, sizeof(shownText), "[animation: %s]", ANIM_NAMES[k]);
+}
+
+// End of a pass (the text has scrolled off, or the animation has finished):
+// choose what comes next and start it, with the next text colour
+void finishPass()
+{
+    x = matrix.width();
+    advanceShownText();  // the message, the time, days to Xmas or an animation
+    if (++pass >= 4) pass = 0;
+    matrix.setTextColor(colors[pass]);
+}
+
+// Draw the next frame of the running animation when its time is up
+void animationUpdate()
+{
+    const unsigned long now = millis();
+    if (now - animLastMs < ANIM_INTERVAL_MS[animKind]) return;
+    animLastMs = now;
+
+    bool done = (animKind != ANIM_SLEIGH) && (now - animStartMs >= ANIM_MS);
+    matrix.fillScreen(0);
+
+    switch (animKind)
+    {
+        case ANIM_LINEUP:
+            drawArt(ART_LINEUP, 32, 0, 0, false);
+            break;
+
+        case ANIM_SLEIGH:
+        {
+            const int xo = matrix.width() - (int)animStep;   // drives in from the right
+            drawArt(((animStep / 2) % 2 == 0) ? ART_SLEIGH_A : ART_SLEIGH_B, SLEIGH_W, xo, 0, false);
+            if (xo < -SLEIGH_W || now - animStartMs > 2 * ANIM_MS) done = true;  // across and gone
+            break;
+        }
+
+        case ANIM_GARLAND:
+        {
+            const int off = animStep % 8;                    // drifts left
+            drawArt(ART_HOLLY, 8, off, 1, true);
+            for (int k = 0; k < 3; k++)                      // white sparkles on the leaves
+            {
+                const int c = random(matrix.width());
+                const int r = random(7);
+                if (ART_HOLLY[r][(c + off) % 8] == 'G') matrix.drawPixel(c, r + 1, matrix.Color(200, 200, 220));
+            }
+            break;
+        }
+
+        case ANIM_SNOW:
+            for (int i = 0; i < FLAKES; i++)
+            {
+                Flake &f = flakes[i];
+                if (++f.cnt >= f.speed)
+                {
+                    f.cnt = 0;
+                    f.y++;
+                    if (random(4) == 0) f.x = (f.x + random(-1, 2) + 32) & 31;  // drifts sideways a little
+                }
+                if (f.y > 7)  // reached the bottom: start a new flake at the top
+                {
+                    f.y = 0;
+                    f.x = random(32);
+                    f.speed = random(2, 5);
+                }
+                if (f.y >= 0)  // quicker flakes are brighter, slower ones further away
+                {
+                    const uint8_t v = (f.speed == 2) ? 160 : (f.speed == 3) ? 90 : 50;
+                    matrix.drawPixel(f.x, f.y, matrix.Color(v, v, v + 20));
+                }
+            }
+            break;
+
+        case ANIM_TWINKLE:
+            for (int i = 0; i < 4; i++)  // light a few new random pixels
+            {
+                const int p = random(256);
+                twLevel[p] = 200;
+                twHue[p] = random(256);
+            }
+            for (int p = 0; p < 256; p++)
+            {
+                if (twLevel[p] == 0) continue;
+                matrix.drawPixel(p % 32, p / 32, wheelColor(twHue[p], twLevel[p]));
+                twLevel[p] = (twLevel[p] > 20) ? (twLevel[p] * 3 / 4) : 0;  // fade out
+            }
+            break;
+
+        case ANIM_FIREWORKS:
+            if (fwState == 0)  // rocket rising
+            {
+                matrix.drawPixel(fwX, fwY, matrix.Color(255, 220, 150));
+                matrix.drawPixel(fwX, fwY + 1, matrix.Color(90, 50, 10));
+                if (fwY <= fwTop) { fwState = 1; fwAge = 0; } else fwY--;
+            }
+            else if (fwState == 1)  // burst, spreading and fading
+            {
+                fwAge++;
+                const uint8_t level = 255 - fwAge * 34;
+                for (int i = 0; i < 12; i++)
+                {
+                    const int px = fwX + (FW_DX[i] * fwAge) / 4;
+                    const int py = fwY + (FW_DY[i] * fwAge) / 4 + (fwAge * fwAge) / 24;  // sinks a little
+                    matrix.drawPixel(px, py, wheelColor(fwHue + i * 4, level));
+                }
+                if (fwAge >= 7) { fwState = 2; fwAge = 0; }
+            }
+            else  // short pause, then the next rocket
+            {
+                if (++fwAge >= 4) newRocket();
+            }
+            break;
+    }
+
+    showMatrix();
+    animStep++;
+    if (done) finishPass();
+}
+
 // Update the matrix function
     void MatrixUpdate(unsigned long mInterval)
     {
+        if (shownPhase == PHASE_ANIM)   // an animation, not scrolling text
+        {
+            animationUpdate();
+            return;
+        }
+
         if((millis() - mlastUpdate) > mInterval) // time to update, milliseconds between updates
         {
             mlastUpdate = millis();
@@ -646,14 +949,9 @@ unsigned long mlastUpdate = millis(); // last update of matrix position
             // Restart once the whole text has scrolled off the left edge.
             // (Previously a hard-coded -36, tuned by hand for the old text.)
             if(--x < -(int)messageWidth) {
-               x = matrix.width();
-               advanceShownText();  // next pass: the message, or the time, or days to Xmas
-
-               //SWITCH COLORS
-               if(++pass >= 4) pass = 0; 
-               //if (pass == 4) matrix.setTextColor(Stick.Wheel(random(255)));
-               // else 
-                matrix.setTextColor(colors[pass]);
+               // next pass: the message, the time, days to Xmas or an animation,
+               // and the next text colour
+               finishPass();
             }
   
         // UPDATE THE NEOPIXEL MATRIX (power-limited)
@@ -729,20 +1027,30 @@ int daysToXmas(const struct tm &today)
     return (int)((tb - ta + 43200) / 86400);
 }
 
-// Choose what scrolls on the next pass. Normally the message. With the box
-// ticked and the clock set, it goes message -> time -> days to Xmas -> message...
+// Choose what to show next. Normally the message. The rotation is message ->
+// time -> days to Xmas -> animation -> message..., where the time and days steps
+// need their box ticked and the clock set, and the animation step needs its box
+// ticked. Steps that are not enabled are skipped.
 void advanceShownText()
 {
-    if (!showClockMsg || !clockIsSet())
+    const bool clockSteps = showClockMsg && clockIsSet();
+    uint8_t p = shownPhase;
+    for (int i = 0; i < 4; i++)  // the message is always allowed, so this ends on it at worst
     {
-        shownPhase = 0;
+        p = (p + 1) % 4;
+        if (p == PHASE_TEXT) break;
+        if ((p == PHASE_TIME || p == PHASE_DAYS) && clockSteps) break;
+        if (p == PHASE_ANIM && showAnimations) break;
     }
-    else
+    shownPhase = p;
+
+    if (shownPhase == PHASE_ANIM)
     {
-        shownPhase = (shownPhase + 1) % 3;
+        startAnimation();   // also sets shownText to a description, for /shown
+        return;
     }
 
-    if (shownPhase == 0)
+    if (shownPhase == PHASE_TEXT)
     {
         strcpy(shownText, message);
     }
@@ -751,7 +1059,7 @@ void advanceShownText()
         const time_t now = time(nullptr);
         struct tm l;
         localtime_r(&now, &l);
-        if (shownPhase == 1)
+        if (shownPhase == PHASE_TIME)
         {
             snprintf(shownText, sizeof(shownText), "%02d:%02d", l.tm_hour, l.tm_min);  // 24-hour
         }
@@ -769,7 +1077,7 @@ void advanceShownText()
 // Go back to the message and restart the scroll from the right-hand edge
 void restartShownText()
 {
-    shownPhase = 0;
+    shownPhase = PHASE_TEXT;
     strcpy(shownText, message);
     measureShown();
     x = matrix.width();
@@ -940,6 +1248,8 @@ button{font-size:.9rem;padding:.25rem .6rem}
 <div style="margin-top:.4rem"><button id="msgset">Set text</button> <span id="msgst" class="small"></span></div>
 <div style="margin-top:.5rem"><label><input id="clockmsg" type="checkbox" style="width:auto"> Also show the time and the days to Xmas, in turn with the text</label> <span id="clkst" class="small"></span></div>
 <div class="small">With the box ticked, each pass of the scroll shows your text, then the time (24-hour, hours and minutes), then the days to Xmas. It needs the sign's clock to be set. The box is cleared whenever the sign restarts.</div>
+<div style="margin-top:.5rem"><label><input id="animbox" type="checkbox" style="width:auto"> Also add a random animation at the end of the rotation</label> <span id="animst" class="small"></span></div>
+<div class="small">With this box ticked, after the text (and the time and days to Xmas, if ticked) the matrix plays one of six animations for about 10 seconds, chosen at random, then starts the rotation again: a festive line-up, Santa's sleigh, a holly garland, snowfall, twinkling lights or fireworks. The box is cleared whenever the sign restarts.</div>
 <div class="small">Up to 30 characters, ordinary keyboard characters only. Setting it restarts the scroll. The sign goes back to "Merry Xmas!" whenever it restarts. Leave the box empty and press Set to restore the default.</div>
 <h1 style="margin-top:1rem">Status</h1>
 <div>Brightness <span id="br"></span> / 255 (pot reading <span id="pot"></span> / 1023)</div>
@@ -1014,6 +1324,18 @@ async function setClk(){
  }catch(e){$('clkst').textContent='failed';}
 }
 $('clockmsg').addEventListener('change',setClk);
+async function loadAnim(){
+ try{$('animbox').checked=((await(await fetch('/animations',{cache:'no-store'})).text()).trim()==='1');}catch(e){}
+}
+async function setAnim(){
+ $('animst').textContent='sending...';
+ try{
+  const r=await fetch('/animations',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'on='+($('animbox').checked?'1':'0')});
+  const t=(await r.text()).trim();
+  if(r.ok){$('animbox').checked=(t==='1');$('animst').textContent='set';}else{$('animst').textContent='failed';}
+ }catch(e){$('animst').textContent='failed';}
+}
+$('animbox').addEventListener('change',setAnim);
 $('msgset').addEventListener('click',setMsg);
 $('msg').addEventListener('keydown',e=>{if(e.key==='Enter')setMsg();});
 async function loadPat(){
@@ -1046,7 +1368,7 @@ async function schSet(){
  }catch(e){$('schmsg').textContent='failed';}
 }
 $('schset').addEventListener('click',schSet);
-loadMsg();loadClk();loadPat();schLoad(true);setInterval(()=>schLoad(false),5000);tick();setInterval(tick,1000);
+loadMsg();loadClk();loadAnim();loadPat();schLoad(true);setInterval(()=>schLoad(false),5000);tick();setInterval(tick,1000);
 </script></body></html>)rawliteral";
 
 void handleRoot()
@@ -1127,7 +1449,32 @@ void handleClockMsgPost()
     server.send(200, "text/plain", showClockMsg ? "1" : "0");
 }
 
-// GET /shown returns, as plain text, what is scrolling on the matrix right now
+// GET /animations returns "1" if a random animation is added to the rotation, else "0"
+void handleAnimationsGet()
+{
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "text/plain", showAnimations ? "1" : "0");
+}
+
+// POST /animations with a form field "on" ("1" or "0") turns the animations on or
+// off and returns the new state. The scroll restarts on the message either way.
+void handleAnimationsPost()
+{
+    String v = server.arg("on");
+    v.trim();
+    if (v != "1" && v != "0")
+    {
+        server.send(400, "text/plain", "on must be 1 or 0");
+        return;
+    }
+    showAnimations = (v == "1");
+    restartShownText();
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "text/plain", showAnimations ? "1" : "0");
+}
+
+// GET /shown returns, as plain text, what is on the matrix right now (the scrolling
+// text, or "[animation: name]")
 void handleShownGet()
 {
     server.sendHeader("Cache-Control", "no-store");
@@ -1286,6 +1633,8 @@ void startWebServer()
     server.on("/message", HTTP_POST, handleMessagePost);
     server.on("/clockmsg", HTTP_GET, handleClockMsgGet);
     server.on("/clockmsg", HTTP_POST, handleClockMsgPost);
+    server.on("/animations", HTTP_GET, handleAnimationsGet);
+    server.on("/animations", HTTP_POST, handleAnimationsPost);
     server.on("/shown", HTTP_GET, handleShownGet);
     server.on("/pattern", HTTP_GET, handlePatternGet);
     server.on("/pattern", HTTP_POST, handlePatternPost);

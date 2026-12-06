@@ -12,7 +12,7 @@ Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the
 
 ## What it does
 
-- Scrolls **"Merry Xmas!"** across the 8 × 32 matrix, changing the text colour (red, green, blue, white) on each pass. A tick box on the web page makes it alternate that text with the **time** (24-hour) and the **days to Xmas**.
+- Scrolls **"Merry Xmas!"** across the 8 × 32 matrix, changing the text colour (red, green, blue, white) on each pass. A tick box on the web page makes it alternate that text with the **time** (24-hour) and the **days to Xmas**, and a second tick box adds one of six random pixel-art **animations** (festive line-up, Santa's sleigh, holly garland, snowfall, twinkle, fireworks) at the end of each round.
 - Runs five animated patterns on the 110-pixel strip chain (rainbow cycle, theatre chase, colour wipe, scanner, fade) and moves on to the next when each finishes. Colours are picked at random.
 - A **trimmer potentiometer** sets overall brightness (smoothed, so it doesn't flicker).
 - A **push button** on the board resets (restarts) the D1 Mini. It is wired to `RST`, not to a GPIO, so the firmware does not read it.
