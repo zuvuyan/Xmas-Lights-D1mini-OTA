@@ -94,4 +94,5 @@ The page is **read-only** apart from *Reset peak*, but it has **no password**: a
 | Matrix shows scrambled or mirrored text | Check the layout flags in the `Adafruit_NeoMatrix` constructor against how the matrix is oriented |
 | Random flicker or wrong colours at the start of a strip | 3.3 V data into 5 V pixels is marginal; add a level shifter and a series resistor |
 | Resets or dims when bright | Supply or leads overloaded, or voltage drop along the leads; check the supply is set to 5.0 V, turn the brightness down, and see the power notes in [hardware.md](hardware.md#power) |
+| `espota.py` says `No response from device`, `Listen Failed` or `No Answer` | Often transient: it picks a random local port and the sign may be busy or rebooting. Just run it again. After a successful upload the sign reboots, so an immediate second attempt will always fail. Add `-d` for detail. If it never answers, check the PC and sign are on the same subnet and that nothing blocks UDP 8266 or the PC's inbound TCP. |
 | OTA port doesn't appear | Different subnet/VLAN, firewall blocking UDP 5353 (mDNS), or the sign isn't on WiFi |

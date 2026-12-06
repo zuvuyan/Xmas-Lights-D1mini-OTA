@@ -18,6 +18,8 @@ All of these are addressed in the current firmware. **They are compile-verified 
 
 ## To verify on the hardware
 
+**Verified on the real sign (6 Dec 2026):** USB flash of the build with the power limiter, brightness smoothing and WiFi/OTA changes (boots, joins WiFi); an over-the-air upload of the build with the status page (347 kB, `Result: OK`, back on WiFi within seconds); the status page and `/status` answer by IP and by `xmas8266.local`. **Not yet checked by eye:** the patterns, scrolling text, pot, button and heat in the list below.
+
 - Flash the new build (over OTA or USB) and watch each pattern complete a full cycle, including the end of Fade.
 - Turn the pot slowly: brightness should change smoothly, reach fully off and fully bright, and not flicker.
 - Check the scroll restarts cleanly after "Merry Xmas!" leaves the left edge.
