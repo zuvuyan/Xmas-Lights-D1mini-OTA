@@ -8,7 +8,9 @@ A window-sized Christmas sign built around a **Wemos/AZ-Delivery D1 Mini (ESP826
 |---|---|
 | ![Sign lit, green](docs/images/10-sign-lit-green.jpg) | ![Sign lit, rainbow](docs/images/11-sign-lit-rainbow.jpg) |
 
-Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the window](docs/media/demo-in-window.mp4)
+![The installed sign showing the festive line-up animation](docs/images/14-installed-lineup.jpg)
+
+Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the window](docs/media/demo-in-window.mp4) · [installed, one full round of text, time, days to Xmas and an animation](docs/media/demo-installed.mp4)
 
 ## What it does
 
