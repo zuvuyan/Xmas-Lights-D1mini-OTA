@@ -75,7 +75,9 @@ const uint16_t colors[] = {
 // whenever the sign restarts.
 #define MESSAGE_MAX 30  // longest message, in characters
 #define DEFAULT_MESSAGE "Merry Xmas!"
+#define NEW_YEAR_MESSAGE "Happy New Year!"  // the default during January (see seasonalDefault())
 char message[MESSAGE_MAX + 1] = DEFAULT_MESSAGE;
+bool messageCustom = false;  // true once text has been typed on the web page; the seasonal default is then not used
 
 // What is actually scrolling right now. Normally the message; with the "also
 // show the time and days to Xmas" box ticked (showClockMsg) it rotates, one pass
@@ -95,6 +97,8 @@ uint16_t messageWidth = 0;  // pixel width of shownText, measured by measureShow
 bool clockIsSet();             // defined with the schedule, below
 void advanceShownText();       // choose the next thing to show (defined below)
 void restartShownText();       // go back to the message and restart the scroll
+const char* seasonalDefault(); // the default text for today's date (defined below)
+void refreshDefaultMessage();  // switch the default text with the date (defined below)
 void startAnimation();         // pick and start a random animation (defined below)
 void animationUpdate();        // draw the next animation frame when it is due
 
@@ -978,7 +982,11 @@ void setMessage(String text)
     while (n > 0 && buf[n - 1] == ' ') n--;  // characters dropped above may have left a trailing space
     buf[n] = '\0';
 
-    strcpy(message, (n > 0) ? buf : DEFAULT_MESSAGE);
+    // Empty text, or text identical to today's default, means "use the default"
+    // (so it keeps following the date); anything else is the user's own text.
+    messageCustom = (n > 0) && strcmp(buf, seasonalDefault()) != 0;
+    if (messageCustom) strcpy(message, buf);
+    refreshDefaultMessage();
     restartShownText();
 }
 
@@ -1027,9 +1035,35 @@ int daysToXmas(const struct tm &today)
     return (int)((tb - ta + 43200) / 86400);
 }
 
+// Is it January (by the sign's own clock)? False while the clock is not set.
+bool inJanuary()
+{
+    if (!clockIsSet()) return false;
+    const time_t now = time(nullptr);
+    struct tm l;
+    localtime_r(&now, &l);
+    return l.tm_mon == 0;
+}
+
+// The default text for today's date: "Happy New Year!" during January (from
+// midnight on 1 January), "Merry Xmas!" otherwise, and also while the clock is
+// not set yet. Text typed on the web page is never replaced by this.
+const char* seasonalDefault()
+{
+    return inJanuary() ? NEW_YEAR_MESSAGE : DEFAULT_MESSAGE;
+}
+
+// Bring the default text up to date. Called at the start of every pass, so the
+// change shows up within one scroll after midnight.
+void refreshDefaultMessage()
+{
+    if (!messageCustom) strcpy(message, seasonalDefault());
+}
+
 // Choose what to show next. Normally the message. The rotation is message ->
 // time -> days to Xmas -> animation -> message..., where the time and days steps
-// need their box ticked and the clock set, and the animation step needs its box
+// need their box ticked and the clock set (and the days step is skipped in
+// January, when "358 days to Xmas" would be silly), and the animation step needs its box
 // ticked. Steps that are not enabled are skipped.
 void advanceShownText()
 {
@@ -1039,7 +1073,8 @@ void advanceShownText()
     {
         p = (p + 1) % 4;
         if (p == PHASE_TEXT) break;
-        if ((p == PHASE_TIME || p == PHASE_DAYS) && clockSteps) break;
+        if (p == PHASE_TIME && clockSteps) break;
+        if (p == PHASE_DAYS && clockSteps && !inJanuary()) break;  // no countdown to next Christmas in January
         if (p == PHASE_ANIM && showAnimations) break;
     }
     shownPhase = p;
@@ -1052,6 +1087,7 @@ void advanceShownText()
 
     if (shownPhase == PHASE_TEXT)
     {
+        refreshDefaultMessage();
         strcpy(shownText, message);
     }
     else
@@ -1078,6 +1114,7 @@ void advanceShownText()
 void restartShownText()
 {
     shownPhase = PHASE_TEXT;
+    refreshDefaultMessage();
     strcpy(shownText, message);
     measureShown();
     x = matrix.width();
@@ -1250,7 +1287,7 @@ button{font-size:.9rem;padding:.25rem .6rem}
 <div class="small">With the box ticked, each pass of the scroll shows your text, then the time (24-hour, hours and minutes), then the days to Xmas. It needs the sign's clock to be set. The box is cleared whenever the sign restarts.</div>
 <div style="margin-top:.5rem"><label><input id="animbox" type="checkbox" style="width:auto"> Also add a random animation at the end of the rotation</label> <span id="animst" class="small"></span></div>
 <div class="small">With this box ticked, after the text (and the time and days to Xmas, if ticked) the matrix plays one of six animations for about 10 seconds, chosen at random, then starts the rotation again: a festive line-up, Santa's sleigh, a holly garland, snowfall, twinkling lights or fireworks. The box is cleared whenever the sign restarts.</div>
-<div class="small">Up to 30 characters, ordinary keyboard characters only. Setting it restarts the scroll. The sign goes back to "Merry Xmas!" whenever it restarts. Leave the box empty and press Set to restore the default.</div>
+<div class="small">Up to 30 characters, ordinary keyboard characters only. Setting it restarts the scroll. The sign goes back to its default text whenever it restarts: "Merry Xmas!", changing by itself to "Happy New Year!" from midnight on 1 January for the rest of January. Leave the box empty and press Set to restore the default.</div>
 <h1 style="margin-top:1rem">Status</h1>
 <div>Brightness <span id="br"></span> / 255 (pot reading <span id="pot"></span> / 1023)</div>
 <div class="bar"><div id="brbar"></div></div>
@@ -1407,6 +1444,7 @@ void handleResetPeak()
 // GET /message returns the current scrolling text as plain text
 void handleMessageGet()
 {
+    refreshDefaultMessage();
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "text/plain", message);
 }
