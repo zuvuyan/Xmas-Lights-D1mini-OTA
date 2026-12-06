@@ -75,6 +75,17 @@ python "%LOCALAPPDATA%\Arduino15\packages\esp8266\hardware\esp8266\2.7.4\tools\e
 
 To change the message, edit `MESSAGE` near the top of the sketch.
 
+## Live status page
+
+Once the sign is on WiFi it serves a small page you can open from any phone or PC on the same network:
+
+- **`http://xmas8266.local/`**, or the sign's IP address (printed on the serial port at boot, and listed as `xmas8266` in your router's client list). If `.local` doesn't resolve on your PC, use the IP address.
+- It refreshes every second and shows: brightness and the pot's raw reading, the firmware's current estimate for the matrix, the strip chain and the total (with the D1 Mini's typical 80 mA added), the LED budget, whether the **limiter is engaged**, the **peak** estimate since boot (with a *Reset peak* button), the current pattern, uptime, WiFi signal and free memory.
+- **Compare with a meter:** type the bench supply's reading in amps into the box and it shows *meter ÷ estimate*. Send me that ratio together with the pot position and the matching figures from the page.
+- `http://xmas8266.local/status` returns the same data as JSON.
+
+The page is **read-only** apart from *Reset peak*, but it has **no password**: anyone on your WiFi can open it. It needs no serial cable, so it works while the sign is wired up and running on the bench supply.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |

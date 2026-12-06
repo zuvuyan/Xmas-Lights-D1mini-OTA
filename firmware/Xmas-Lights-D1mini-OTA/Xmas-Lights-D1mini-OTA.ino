@@ -9,6 +9,7 @@
 #include <ESP8266mDNS.h>
 #include <WiFiUdp.h>
 #include <ArduinoOTA.h>
+#include <ESP8266WebServer.h>
 
 // WiFi credentials live in secrets.h, which is git-ignored.
 // Copy secrets.example.h to secrets.h and fill in your own values.
@@ -119,6 +120,17 @@ uint8_t appliedBrightness = 0; // last value given to setBrightness()
 
 uint32_t matrixMa = 0;  // estimated current of the matrix as last shown
 uint32_t stripMa  = 0;  // estimated current of the strip chain as last shown
+uint32_t peakMa   = 0;  // highest matrix + strip estimate seen (reset from the status page)
+bool lastLimited   = false;  // the most recent limitCurrent() call had to scale the frame down
+bool matrixLimited = false;  // the matrix's last frame was scaled down
+bool stripLimited  = false;  // the strip's last frame was scaled down
+
+// Remember the highest combined estimate, for the status page
+void notePeak()
+{
+    const uint32_t total = matrixMa + stripMa;
+    if (total > peakMa) peakMa = total;
+}
 
 // Estimated current for the data currently in the pixel buffer (3 bytes/pixel)
 uint32_t estimateMa(Adafruit_NeoPixel &px)
@@ -135,7 +147,8 @@ uint32_t limitCurrent(Adafruit_NeoPixel &px, uint32_t allowedMa)
 {
     uint32_t ma = estimateMa(px);
     const uint32_t idle = (uint32_t)px.numPixels() * MA_IDLE_PER_PIXEL;
-    if (ma > allowedMa && ma > idle)
+    lastLimited = (ma > allowedMa && ma > idle);
+    if (lastLimited)
     {
         const uint32_t avail = (allowedMa > idle) ? (allowedMa - idle) : 0;
         const uint32_t scale = (avail << 8) / (ma - idle);  // 0..255, 8.8 fixed point
@@ -160,6 +173,8 @@ uint32_t allowanceMa(uint32_t otherMa)
 void showMatrix()
 {
     matrixMa = limitCurrent(matrix, allowanceMa(stripMa));
+    matrixLimited = lastLimited;
+    notePeak();
     matrix.show();
 }
 
@@ -202,6 +217,8 @@ class NeoPatterns : public Adafruit_NeoPixel
     void show()
     {
         stripMa = limitCurrent(*this, allowanceMa(matrixMa));
+        stripLimited = lastLimited;
+        notePeak();
         Adafruit_NeoPixel::show();
     }
 
@@ -493,6 +510,7 @@ void setup()
   delay(1000); //wait for port
   Serial.println("Booting");
   WiFi.mode(WIFI_STA);
+  WiFi.hostname("xmas8266");  // name shown in the router's client list
   // Don't wait for WiFi here: the lights should run even if the network is
   // down. OTA is started from serviceWiFi() once the connection is up
   // (the original blocked here and rebooted every 5 s until WiFi appeared).
@@ -599,6 +617,127 @@ unsigned long mlastUpdate = millis(); // last update of matrix position
     }
             
 
+// Status web page ///////////////////////////////////////////////////////////
+// Read-only live readings, served from http://xmas8266.local/ (or the sign's IP):
+// the firmware's current estimates, brightness, the pot's raw reading, the
+// limiter state, and a box to compare the estimate with a meter reading.
+// There is no password: anyone on your WiFi can view it, and press "Reset peak".
+#define D1_MINI_MA 80  // typical D1 Mini current, added to the LED estimate on the page
+
+ESP8266WebServer server(80);
+const char* const PATTERN_NAMES[] = { "none", "rainbow cycle", "theater chase", "color wipe", "scanner", "fade" };
+
+const char STATUS_PAGE[] PROGMEM = R"rawliteral(<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>xmas8266</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:1rem;max-width:34rem;background:#10151c;color:#e8edf2}
+h1{font-size:1.2rem;margin:0 0 .6rem}
+table{border-collapse:collapse;width:100%}
+td{padding:.3rem .2rem;border-bottom:1px solid #263040}
+td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.big td{font-size:1.15rem}
+.bar{height:.6rem;background:#263040;border-radius:.3rem;overflow:hidden;margin:.2rem 0 .8rem}
+.bar div{height:100%;background:#3fb6a8;width:0}
+.warn{color:#ffb347;font-weight:600}
+input{width:5rem;font-size:1rem;padding:.2rem}
+button{font-size:.9rem;padding:.25rem .6rem}
+.small{color:#8a97a8;font-size:.85rem;margin-top:.8rem}
+</style></head><body>
+<h1>xmas8266 <span id="st" class="small"></span></h1>
+<div>Brightness <span id="br"></span> / 255 (pot reading <span id="pot"></span> / 1023)</div>
+<div class="bar"><div id="brbar"></div></div>
+<table class="big">
+<tr><td>Matrix (estimate)</td><td><span id="mx"></span> mA</td></tr>
+<tr><td>Strip chain (estimate)</td><td><span id="sx"></span> mA</td></tr>
+<tr><td>LEDs total</td><td><span id="lt"></span> mA</td></tr>
+<tr><td>+ D1 Mini (typical)</td><td><span id="d1"></span> mA</td></tr>
+<tr><td><b>Board total (estimate)</b></td><td><b><span id="tt"></span> mA</b></td></tr>
+</table>
+<div class="small">LED budget <span id="bud"></span> mA, per device <span id="dev"></span> mA.</div>
+<div class="bar"><div id="ttbar"></div></div>
+<table>
+<tr><td>Limiter</td><td id="lim"></td></tr>
+<tr><td>Peak LED estimate since reset</td><td><span id="pk"></span> mA <button id="rp">Reset peak</button></td></tr>
+<tr><td>Pattern</td><td id="pat"></td></tr>
+<tr><td>Uptime / WiFi / free memory</td><td><span id="up"></span> &middot; <span id="rssi"></span> dBm &middot; <span id="heap"></span> B</td></tr>
+</table>
+<h1 style="margin-top:1rem">Compare with a meter</h1>
+<div>Supply reading <input id="meter" type="number" step="0.01" min="0" placeholder="A"> A
+ &rarr; meter &divide; estimate = <b id="ratio">&ndash;</b></div>
+<div class="small">Read the bench supply at the moment you look here. The estimate counts all 110 strip pixels even if some are unplugged. Note the pot position and send both numbers.</div>
+<script>
+const $=id=>document.getElementById(id);
+let last=null;
+function show(d){
+ last=d;
+ $('br').textContent=d.brightness;$('pot').textContent=d.pot_raw;$('brbar').style.width=(d.brightness*100/255)+'%';
+ $('mx').textContent=d.matrix_ma;$('sx').textContent=d.strip_ma;$('lt').textContent=d.led_ma;
+ $('d1').textContent=d.d1_ma;$('tt').textContent=d.led_ma+d.d1_ma;
+ $('bud').textContent=d.budget_ma;$('dev').textContent=d.device_max_ma;
+ $('ttbar').style.width=Math.min(100,d.led_ma*100/d.budget_ma)+'%';
+ const l=[];if(d.matrix_limited)l.push('matrix');if(d.strip_limited)l.push('strip');
+ $('lim').textContent=l.length?'LIMITING: '+l.join(', '):'not limiting';$('lim').className=l.length?'warn':'';
+ $('pk').textContent=d.peak_ma;$('pat').textContent=d.pattern;
+ $('up').textContent=Math.floor(d.uptime_s/3600)+'h '+Math.floor(d.uptime_s/60)%60+'m '+d.uptime_s%60+'s';
+ $('rssi').textContent=d.rssi;$('heap').textContent=d.heap;
+ ratio();
+}
+function ratio(){
+ const m=parseFloat($('meter').value);
+ if(last&&m>0){$('ratio').textContent=(m*1000/(last.led_ma+last.d1_ma)).toFixed(2);}else{$('ratio').textContent='\u2013';}
+}
+async function tick(){
+ try{const r=await fetch('/status',{cache:'no-store'});show(await r.json());$('st').textContent='live';}
+ catch(e){$('st').textContent='offline';}
+}
+$('meter').addEventListener('input',ratio);
+$('rp').addEventListener('click',()=>fetch('/resetpeak',{method:'POST'}).then(tick));
+tick();setInterval(tick,1000);
+</script></body></html>)rawliteral";
+
+void handleRoot()
+{
+    server.sendHeader("Cache-Control", "no-store");
+    server.send_P(200, "text/html", STATUS_PAGE);
+}
+
+void handleStatus()
+{
+    char buf[480];
+    const unsigned patternIndex = (unsigned)Stick.ActivePattern;
+    const char* patternName = (patternIndex < 6) ? PATTERN_NAMES[patternIndex] : "?";
+    snprintf(buf, sizeof(buf),
+        "{\"matrix_ma\":%u,\"strip_ma\":%u,\"led_ma\":%u,\"idle_ma\":%u,\"d1_ma\":%u,"
+        "\"budget_ma\":%u,\"device_max_ma\":%u,\"peak_ma\":%u,"
+        "\"matrix_limited\":%s,\"strip_limited\":%s,"
+        "\"brightness\":%u,\"pot_raw\":%d,\"pattern\":\"%s\","
+        "\"uptime_s\":%lu,\"rssi\":%d,\"heap\":%u}",
+        (unsigned)matrixMa, (unsigned)stripMa, (unsigned)(matrixMa + stripMa),
+        (unsigned)((matrix.numPixels() + Stick.numPixels()) * MA_IDLE_PER_PIXEL), (unsigned)D1_MINI_MA,
+        (unsigned)LED_BUDGET_MA, (unsigned)DEVICE_MAX_MA, (unsigned)peakMa,
+        matrixLimited ? "true" : "false", stripLimited ? "true" : "false",
+        (unsigned)appliedBrightness, sensorValue, patternName,
+        (unsigned long)(millis() / 1000UL), (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap());
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json", buf);
+}
+
+void handleResetPeak()
+{
+    peakMa = 0;
+    server.send(204, "text/plain", "");
+}
+
+void startWebServer()
+{
+    server.on("/", HTTP_GET, handleRoot);
+    server.on("/status", HTTP_GET, handleStatus);
+    server.on("/resetpeak", HTTP_POST, handleResetPeak);
+    server.begin();
+    MDNS.addService("http", "tcp", 80);  // advertise alongside the OTA service
+}
+
 // WiFi / OTA housekeeping ///////////////////////////////////////////////////
 #define WIFI_RETRY_MS 30000  // re-issue WiFi.begin() this often while disconnected
 
@@ -613,6 +752,7 @@ void serviceWiFi()
     if (up && !otaStarted)
     {
         ArduinoOTA.begin();
+        startWebServer();
         otaStarted = true;
     }
     if (up != wifiWasUp)
@@ -634,7 +774,11 @@ void serviceWiFi()
         lastAttempt = millis();
         WiFi.begin(ssid, password);  // e.g. router was off at boot
     }
-    if (otaStarted) ArduinoOTA.handle();
+    if (otaStarted)
+    {
+        ArduinoOTA.handle();
+        server.handleClient();
+    }
 }
 
 // Power log ///////////////////////////////////////////////////////////////////

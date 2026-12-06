@@ -17,6 +17,7 @@ Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the
 - A **trimmer potentiometer** sets overall brightness (smoothed, so it doesn't flicker).
 - A **push button** randomises the matrix text colour while held.
 - **Wireless firmware updates** via ArduinoOTA (hostname `xmas8266`, port 8266), with an optional password.
+- A **live status page** at `http://xmas8266.local/` shows the power estimate, brightness, limiter state and peak (read-only, no serial cable needed).
 - A shared **power limiter** keeps the estimated load within a safe budget for the supply and wiring.
 - The lights run even if WiFi is down; the sign reconnects on its own.
 - Both the matrix and the strip are driven without blocking, using the Adafruit "multitasking" pattern (`millis()`-based updates, no `delay()` in the main loop).

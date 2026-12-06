@@ -89,7 +89,7 @@ What this tells us (the idle figures are datasheet-style estimates, not measurem
 1. Pot at maximum, strip chain running each pattern in turn (note the peak reading), matrix text in white (the fourth colour in the cycle).
 2. The same with the 50-pixel window string connected. It is part of the same 110-pixel chain, so it lights with the patterns, and it adds roughly 50/60 of the strip's share.
 
-The firmware prints its own estimate every 5 s on the serial port (115200 baud), for example `Power estimate: matrix 410 mA, strip 150 mA, LEDs 560 mA (+~80 mA D1 Mini), brightness 128/255`. Compare that with your meter at the same moment. If the meter reads noticeably higher or lower, tell me both numbers and I will adjust `MA_PER_CHANNEL` and `MA_IDLE_PER_PIXEL` to fit. Set `POWER_LOG_MS` to 0 to turn the log off.
+The firmware shows its own estimate live on the **status page** at `http://xmas8266.local/` (see [build-and-flash.md](build-and-flash.md#live-status-page)); it also has a *Compare with a meter* box. Without WiFi, or with the D1 Mini on the PC, the same estimate is printed every 5 s on the serial port (115200 baud), for example `Power estimate: matrix 410 mA, strip 150 mA, LEDs 560 mA (+~80 mA D1 Mini), brightness 128/255`. Compare either with your meter at the same moment. If the meter reads noticeably higher or lower, tell me both numbers and I will adjust `MA_PER_CHANNEL` and `MA_IDLE_PER_PIXEL` to fit. Set `POWER_LOG_MS` to 0 to turn the log off.
 
 ### Firmware power limiter
 
