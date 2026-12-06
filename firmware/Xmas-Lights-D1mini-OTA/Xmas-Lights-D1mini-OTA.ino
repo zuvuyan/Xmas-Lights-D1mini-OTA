@@ -76,13 +76,25 @@ const uint16_t colors[] = {
 #define MESSAGE_MAX 30  // longest message, in characters
 #define DEFAULT_MESSAGE "Merry Xmas!"
 char message[MESSAGE_MAX + 1] = DEFAULT_MESSAGE;
-uint16_t messageWidth = 0;  // pixel width of the message, measured by measureMessage()
 
-// Measure the message so the scroll limit follows the text
-void measureMessage()
+// What is actually scrolling right now. Normally the message; with the "also
+// show the time and days to Xmas" box ticked (showClockMsg) it rotates, one pass
+// each, through the message, the time and the days to Xmas. Also RAM only (off
+// after a restart).
+bool showClockMsg = false;
+uint8_t shownPhase = 0;  // 0 = the message, 1 = the time, 2 = days to Xmas
+char shownText[40] = DEFAULT_MESSAGE;
+uint16_t messageWidth = 0;  // pixel width of shownText, measured by measureShown()
+
+bool clockIsSet();             // defined with the schedule, below
+void advanceShownText();       // choose the next thing to scroll (defined below)
+void restartShownText();       // go back to the message and restart the scroll
+
+// Measure the text so the scroll limit follows it
+void measureShown()
 {
     int16_t bx, by; uint16_t bw, bh;
-    matrix.getTextBounds(message, 0, 0, &bx, &by, &bw, &bh);
+    matrix.getTextBounds(shownText, 0, 0, &bx, &by, &bw, &bh);
     messageWidth = bw;
 }
 
@@ -601,7 +613,7 @@ void setup()
     matrix.fillScreen(0);
     matrix.show();
 
-    measureMessage();  // so the scroll limit follows the text
+    restartShownText();  // so the scroll limit follows the text
 
     // Kick off a pattern
     //Ring1.TheaterChase(Ring1.Color(255,255,0), Ring1.Color(0,0,50), 100);
@@ -629,12 +641,13 @@ unsigned long mlastUpdate = millis(); // last update of matrix position
             //Update the message
             matrix.fillScreen(0);
             matrix.setCursor(x, 0);
-            matrix.print(message);
+            matrix.print(shownText);
 
-            // Restart once the whole message has scrolled off the left edge.
+            // Restart once the whole text has scrolled off the left edge.
             // (Previously a hard-coded -36, tuned by hand for the old text.)
             if(--x < -(int)messageWidth) {
                x = matrix.width();
+               advanceShownText();  // next pass: the message, or the time, or days to Xmas
 
                //SWITCH COLORS
                if(++pass >= 4) pass = 0; 
@@ -668,8 +681,7 @@ void setMessage(String text)
     buf[n] = '\0';
 
     strcpy(message, (n > 0) ? buf : DEFAULT_MESSAGE);
-    measureMessage();
-    x = matrix.width();
+    restartShownText();
 }
 
 // Dusk-to-night schedule ////////////////////////////////////////////////////
@@ -698,6 +710,69 @@ bool lightsOn          = true;  // are the strip and matrix running (true) or bl
 bool clockIsSet()
 {
     return time(nullptr) > 1700000000L;
+}
+
+// Whole days from the given local date to the next 25 December (0 on the day itself)
+int daysToXmas(const struct tm &today)
+{
+    struct tm a = today;       // work at noon so a daylight-saving change cannot shift the count
+    a.tm_hour = 12; a.tm_min = 0; a.tm_sec = 0; a.tm_isdst = -1;
+    struct tm b = a;
+    b.tm_mon = 11; b.tm_mday = 25; b.tm_isdst = -1;
+    const time_t ta = mktime(&a);
+    time_t tb = mktime(&b);
+    if (tb < ta)               // 25 December has already passed this year: count to next year's
+    {
+        b.tm_year += 1; b.tm_isdst = -1;
+        tb = mktime(&b);
+    }
+    return (int)((tb - ta + 43200) / 86400);
+}
+
+// Choose what scrolls on the next pass. Normally the message. With the box
+// ticked and the clock set, it goes message -> time -> days to Xmas -> message...
+void advanceShownText()
+{
+    if (!showClockMsg || !clockIsSet())
+    {
+        shownPhase = 0;
+    }
+    else
+    {
+        shownPhase = (shownPhase + 1) % 3;
+    }
+
+    if (shownPhase == 0)
+    {
+        strcpy(shownText, message);
+    }
+    else
+    {
+        const time_t now = time(nullptr);
+        struct tm l;
+        localtime_r(&now, &l);
+        if (shownPhase == 1)
+        {
+            snprintf(shownText, sizeof(shownText), "%02d:%02d", l.tm_hour, l.tm_min);  // 24-hour
+        }
+        else
+        {
+            const int d = daysToXmas(l);
+            if (d == 0)      snprintf(shownText, sizeof(shownText), "Xmas Day!");
+            else if (d == 1) snprintf(shownText, sizeof(shownText), "1 day to Xmas");
+            else             snprintf(shownText, sizeof(shownText), "%d days to Xmas", d);
+        }
+    }
+    measureShown();
+}
+
+// Go back to the message and restart the scroll from the right-hand edge
+void restartShownText()
+{
+    shownPhase = 0;
+    strcpy(shownText, message);
+    measureShown();
+    x = matrix.width();
 }
 
 // Sunset, in minutes after 00:00 UTC, for a day of the year and a position.
@@ -863,6 +938,8 @@ button{font-size:.9rem;padding:.25rem .6rem}
 <h1 style="margin-top:1rem">Scrolling text</h1>
 <div><input id="msg" type="text" maxlength="30" style="width:100%;box-sizing:border-box" placeholder="Merry Xmas!"></div>
 <div style="margin-top:.4rem"><button id="msgset">Set text</button> <span id="msgst" class="small"></span></div>
+<div style="margin-top:.5rem"><label><input id="clockmsg" type="checkbox" style="width:auto"> Also show the time and the days to Xmas, in turn with the text</label> <span id="clkst" class="small"></span></div>
+<div class="small">With the box ticked, each pass of the scroll shows your text, then the time (24-hour, hours and minutes), then the days to Xmas. It needs the sign's clock to be set. The box is cleared whenever the sign restarts.</div>
 <div class="small">Up to 30 characters, ordinary keyboard characters only. Setting it restarts the scroll. The sign goes back to "Merry Xmas!" whenever it restarts. Leave the box empty and press Set to restore the default.</div>
 <h1 style="margin-top:1rem">Status</h1>
 <div>Brightness <span id="br"></span> / 255 (pot reading <span id="pot"></span> / 1023)</div>
@@ -925,6 +1002,18 @@ async function setMsg(){
   $('msg').value=await r.text();$('msgst').textContent=r.ok?'set':'failed';
  }catch(e){$('msgst').textContent='failed';}
 }
+async function loadClk(){
+ try{$('clockmsg').checked=((await(await fetch('/clockmsg',{cache:'no-store'})).text()).trim()==='1');}catch(e){}
+}
+async function setClk(){
+ $('clkst').textContent='sending...';
+ try{
+  const r=await fetch('/clockmsg',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'on='+($('clockmsg').checked?'1':'0')});
+  const t=(await r.text()).trim();
+  if(r.ok){$('clockmsg').checked=(t==='1');$('clkst').textContent='set';}else{$('clkst').textContent='failed';}
+ }catch(e){$('clkst').textContent='failed';}
+}
+$('clockmsg').addEventListener('change',setClk);
 $('msgset').addEventListener('click',setMsg);
 $('msg').addEventListener('keydown',e=>{if(e.key==='Enter')setMsg();});
 async function loadPat(){
@@ -957,7 +1046,7 @@ async function schSet(){
  }catch(e){$('schmsg').textContent='failed';}
 }
 $('schset').addEventListener('click',schSet);
-loadMsg();loadPat();schLoad(true);setInterval(()=>schLoad(false),5000);tick();setInterval(tick,1000);
+loadMsg();loadClk();loadPat();schLoad(true);setInterval(()=>schLoad(false),5000);tick();setInterval(tick,1000);
 </script></body></html>)rawliteral";
 
 void handleRoot()
@@ -1012,6 +1101,37 @@ void handleMessagePost()
     setMessage(server.arg("text"));
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "text/plain", message);
+}
+
+// GET /clockmsg returns "1" if the time and days-to-Xmas rotation is on, else "0"
+void handleClockMsgGet()
+{
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "text/plain", showClockMsg ? "1" : "0");
+}
+
+// POST /clockmsg with a form field "on" ("1" or "0") turns the rotation on or off
+// and returns the new state. The scroll restarts on the message either way.
+void handleClockMsgPost()
+{
+    String v = server.arg("on");
+    v.trim();
+    if (v != "1" && v != "0")
+    {
+        server.send(400, "text/plain", "on must be 1 or 0");
+        return;
+    }
+    showClockMsg = (v == "1");
+    restartShownText();
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "text/plain", showClockMsg ? "1" : "0");
+}
+
+// GET /shown returns, as plain text, what is scrolling on the matrix right now
+void handleShownGet()
+{
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "text/plain", shownText);
 }
 
 // The pattern mode as the page's dropdown values: "auto" or "1".."5"
@@ -1164,6 +1284,9 @@ void startWebServer()
     server.on("/resetpeak", HTTP_POST, handleResetPeak);
     server.on("/message", HTTP_GET, handleMessageGet);
     server.on("/message", HTTP_POST, handleMessagePost);
+    server.on("/clockmsg", HTTP_GET, handleClockMsgGet);
+    server.on("/clockmsg", HTTP_POST, handleClockMsgPost);
+    server.on("/shown", HTTP_GET, handleShownGet);
     server.on("/pattern", HTTP_GET, handlePatternGet);
     server.on("/pattern", HTTP_POST, handlePatternPost);
     server.on("/schedule", HTTP_GET, handleScheduleGet);
