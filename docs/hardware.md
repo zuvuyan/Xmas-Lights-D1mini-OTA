@@ -42,13 +42,13 @@ D1 Mini label → ESP8266 GPIO, as defined by the ESP8266 Arduino core's `pins_a
 
 This supply can output up to **30 V**, six times what the LEDs and the D1 Mini tolerate. Set it up before connecting the sign, and never leave it where the voltage knob can be bumped:
 
-1. With **nothing connected**, set the output to **5.0 V** and confirm with a multimeter (the front display is only as good as its calibration).
-2. If it has a current-limit (CC) control, set it to about **3.3–3.5 A**, just above the firmware's total (see below). A 10 A source does not protect veroboard tracks, thin wire or small connectors; it will happily overheat them. In a short circuit a CC limit set this low also keeps the fault current within what the tracks can survive briefly.
+1. With the sign **disconnected** and the supply's **output switch off**, set the voltage to **5.0 V** and the current limit (see step 2). Then switch the output **on** and confirm 5.0 V with a multimeter (the front display is only as good as its calibration). Switch the output off again.
+2. Set the **current limit (CC)** to about **3.3–3.5 A**, just above the firmware's total (see below). A 10 A source does not protect veroboard tracks, thin wire or small connectors; it will happily overheat them. With the limit set this low, a short circuit is held to a current the tracks can survive briefly (the voltage collapses instead).
 3. Fit an **inline fuse of about 3.15 A** in the positive lead to the sign, whatever the supply does. It must be sized for the weakest part, the veroboard track, not for the supply. For extra protection of the 3 A connectors, a resettable fuse of about 2.5 A in each LED power lead is a cheap option.
-4. Switch the output off (or the supply off), connect the sign, then switch on. Check polarity at the screw terminal: the board's protection against a reversed supply is **to be confirmed** (see [circuit.md](circuit.md)).
+4. With the output switch **off**, connect the sign (check polarity at the screw terminal: the board's protection against a reversed supply is **to be confirmed**, see [circuit.md](circuit.md)), then switch the output **on**. Use the output switch, not the plug, to power the sign up and down; connect and disconnect only with the output off.
 5. The supply's current display now lets you **measure the real draw** and compare it with the firmware's estimate.
 
-> The Amazon page for this supply could not be read when this was written, so only what the product title states (variable, 30 V, 10 A, 4-digit LED display, supplied leads) is recorded. Check the manual for the current-limit control, over-voltage / short-circuit protection and the output connectors. The supplied leads are probably not suited to a permanent installation; terminate them with ferrules or a proper connector for the board's screw terminal.
+> **What is known about this supply:** from the product title, variable 0–30 V, 10 A, 4-digit LED display, supplied leads; from the builder, it has an adjustable **current limit** and an **output on/off switch**. The Amazon page could not be read, so over-voltage / short-circuit protection, the output connectors and the leads' terminations are **not confirmed**; check the manual. The supplied leads are probably not suited to a permanent installation; terminate them with ferrules or a proper connector for the board's screw terminal.
 
 ### What the sign needs
 
