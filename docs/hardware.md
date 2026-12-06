@@ -55,7 +55,9 @@ This supply can output up to **30 V**, six times what the LEDs and the D1 Mini t
    | 1 m | 0.17 V | 0.26 V |
    | 2 m | 0.35 V | 0.52 V |
 
-   With the sign running at full brightness, measure across the screw terminal. If it is below about 4.8 V, **shorten or thicken the leads** rather than turning the supply up: with the load off the voltage rises again by the amount of the drop, and WS2812 pixels are typically specified to a maximum of about 5.3 V. Never go above about 5.2 V at the board.
+   This build's feed run is about **1 m** each way, so expect about **4.83 V** at the board at 2 A and about **4.74 V** at the firmware's maximum of roughly 3 A, with the supply at 5.0 V. That is fine: WS2812 pixels are typically specified for about 3.5–5.3 V. **Leave the supply at 5.0 V.**
+
+With the sign running at full brightness, measure across the screw terminal to confirm. Aim for **4.7 V or better**. If it is lower, **shorten or thicken the leads** (or run two leads in parallel per side) rather than turning the supply up: with the load off the voltage rises again by the amount of the drop, higher voltage tightens the already-marginal 3.3 V data-line level, and the typical WS2812 maximum is about 5.3 V. Never go above about 5.2 V at the board.
 6. The supply's current display now lets you **measure the real draw** and compare it with the firmware's estimate.
 
 > **What is known about this supply:** from the product title, variable 0–30 V, 10 A, 4-digit LED display, supplied leads; from the builder, it has an adjustable **current limit** and an **output on/off switch**. The Amazon page could not be read, so over-voltage / short-circuit protection is **not confirmed**; check the manual. The supply end of the feed uses banana clips on 22 SWG wire (stated by the builder). Cover or sleeve exposed banana-clip metal so it can't short across the terminals, and terminate the board end with ferrules (or a proper connector) rather than bare strands in the screw terminal.
