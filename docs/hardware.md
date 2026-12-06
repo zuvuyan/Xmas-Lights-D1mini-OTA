@@ -25,7 +25,7 @@ D1 Mini label → ESP8266 GPIO, as defined by the ESP8266 Arduino core's `pins_a
 
 | Label | GPIO | Used for | Notes |
 |---|---|---|---|
-| `D0` | 16 | Push button (active low) | GPIO16 has **no internal pull-up** on ESP8266 (the core ignores `INPUT_PULLUP` for this pin), so the board must supply an external pull-up (to be confirmed on the physical board — see [circuit.md](circuit.md)). The sketch declares the pin `INPUT`. |
+| `D0` | 16 | Not connected | The push button is **not** on `D0`: it is wired to `RST` and resets the D1 Mini (confirmed by the builder, 6 Dec 2026). GPIO16 has no internal pull-up on ESP8266, so the pin floats. The sketch still declares it `INPUT` and reads it for a colour-on-hold feature that no button drives. |
 | `D3` | 0 | Matrix data | Boot-strapping pin: must be high at reset or the chip enters flash mode instead of running the sketch. It works in this build; don't add anything that pulls this line low at power-up. |
 | `D4` | 2 | Strip data (110 px) | Boot-strapping pin and the on-board LED (inverted). The on-board LED will flicker with the data stream. |
 | `A0` | ADC0 | Brightness pot | D1 Mini has an on-board divider: input range 0–3.3 V reads 0–1023. |

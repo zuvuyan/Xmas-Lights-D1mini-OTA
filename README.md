@@ -15,7 +15,7 @@ Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the
 - Scrolls **"Merry Xmas!"** across the 8 × 32 matrix, changing the text colour (red, green, blue, white) on each pass.
 - Runs five animated patterns on the 110-pixel strip chain (rainbow cycle, theatre chase, colour wipe, scanner, fade) and moves on to the next when each finishes. Colours are picked at random.
 - A **trimmer potentiometer** sets overall brightness (smoothed, so it doesn't flicker).
-- A **push button** randomises the matrix text colour while held.
+- A **push button** on the board resets (restarts) the D1 Mini. It is wired to `RST`, not to a GPIO, so the firmware does not read it.
 - **Wireless firmware updates** via ArduinoOTA (hostname `xmas8266`, port 8266), with an optional password.
 - A **live status page** at `http://xmas8266.local/` shows the power estimate, brightness, limiter state and peak (read-only, no serial cable needed).
 - A shared **power limiter** keeps the estimated load within a safe budget for the supply and wiring.
@@ -30,7 +30,7 @@ Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the
 | 8 × 32 WS2812B matrix (256 px) | data on `D3` |
 | 60 px WS2812E strip + 50 px string (110 px chained) | data on `D4` |
 | Brightness trimmer pot | wiper to `A0` |
-| Push button | `D0` to GND |
+| Push button | `RST` to GND (hardware reset; not read by the firmware) |
 | Power | 30 V 10 A variable bench supply **set to 5 V**, to a screw terminal on the board ([setup and safety](docs/hardware.md#power)) |
 
 Full parts list, pin map and power notes: **[docs/hardware.md](docs/hardware.md)**.

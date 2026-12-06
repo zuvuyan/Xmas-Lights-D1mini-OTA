@@ -71,7 +71,7 @@ python "%LOCALAPPDATA%\Arduino15\packages\esp8266\hardware\esp8266\2.7.4\tools\e
 - The strip should start with a blue scanner, then cycle through patterns.
 - The matrix should scroll **"Merry Xmas!"** fully across and off the left edge, then restart in the next colour.
 - The trimmer pot should change brightness smoothly (turning it fully down switches everything off).
-- Holding the button changes the matrix text colour.
+- The push button is a hardware reset: pressing it restarts the D1 Mini, and the strip and scroll start again from the beginning. It does not change the text colour.
 
 To change the message, edit `MESSAGE` near the top of the sketch.
 

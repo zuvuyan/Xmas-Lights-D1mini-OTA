@@ -16,10 +16,10 @@ flowchart LR
     RAIL -->|"2-pin JST (red)"| LEDPWR["LED power: matrix, strip, string"]
     RAIL --> USBA["USB-A breakout socket"]
     USBA -->|"15 cm micro-USB lead"| D1["D1 Mini (ESP8266)"]
-    D1 -- "D3 (GPIO0) via series resistor [tbc]" --> MAT["8x32 matrix DIN"]
-    D1 -- "D4 (GPIO2) via series resistor [tbc]" --> STR["Strip DIN: 60 px then 50 px"]
+    D1 -- "D3 (GPIO0) via 220 ohm series resistor" --> MAT["8x32 matrix DIN"]
+    D1 -- "D4 (GPIO2) via 220 ohm series resistor" --> STR["Strip DIN: 60 px then 50 px"]
     POT["Trimmer pot"] -- "wiper" --> D1A["A0"]
-    BTN["Push button"] -- "to GND, active low" --> D0["D0 (GPIO16)"]
+    BTN["Push button"] -- "to GND: resets the D1 Mini" --> RST["RST"]
 ```
 
 ## Signals required by the firmware **[code]**
@@ -29,7 +29,7 @@ flowchart LR
 | Matrix data | `D3` / GPIO0 | 32 × 8 matrix, first pixel top-left, wired in columns, zigzag (`NEO_MATRIX_TOP + LEFT + COLUMNS + ZIGZAG`), GRB, 800 kHz |
 | Strip data | `D4` / GPIO2 | 110 pixels chained, GRB, 800 kHz |
 | Brightness | `A0` | 0–1023 mapped to brightness 0–255. Brightness 0 turns everything off. |
-| Button | `D0` / GPIO16 | `digitalRead == LOW` means pressed |
+| Button | `RST` (not a GPIO) | Hardware reset only. The sketch still reads `D0` / GPIO16 for a colour-on-hold feature, but nothing is connected to `D0`, so that code does nothing useful. |
 | Common | `G` (GND) | All LED grounds joined to the D1 Mini GND |
 
 ## What the photos show **[photo]**
@@ -51,10 +51,10 @@ Board: [top view](images/02-veroboard-populated-top.jpg), [D1 Mini removed](imag
 Please fill these in from the physical board, then delete this list.
 
 1. **Slide switch rating**: the switch is in series with the 5 V feed (it disconnects the supply terminals from the rest of the board, per the builder) so it carries all board current. What is the rating marked on it? See [hardware.md](hardware.md#slide-switch-in-the-5-v-feed).
-2. **Resistors**: values and what they are in series with. Likely candidates are 330–470 Ω in the matrix and strip data lines, but a pull-up on `D0` is also possible (GPIO16 has no internal pull-up, so something external must pull it high).
+2. **Resistors**: ~~values and what they are in series with~~ answered by the builder on 6 Dec 2026: the two blue axial resistors are **220 Ω each** (measured), one in series with the matrix data line (`D3`) and one with the strip data line (`D4`). There is no pull-up on `D0`; the push button is on `RST`, not `D0`.
 3. **Diodes**: which of them are reverse-polarity protection on the 5 V input, and which (if any) isolate USB from the board rail.
 4. **Capacitors**: electrolytic value and voltage (typical 470–1000 µF / 10 V), and what the ceramic discs decouple.
-5. **Trimmer value** (the marking is hard to read; 10 kΩ is typical) and what it is wired between (3V3 and GND?) so that the wiper stays within the 0–3.3 V `A0` range.
+5. **Trimmer value**: ~~marking hard to read~~ the legend on top reads **103 = 10 kΩ** (builder, 6 Dec 2026). Still to confirm: what it is wired between (3V3 and GND?) so that the wiper stays within the 0–3.3 V `A0` range. The status page's `pot_raw` reading can show this: if it reaches 1023 well before the end of the pot's travel, it is fed from 5 V.
 6. **Wire colours** for each connector (data / 5 V / GND) per LED product.
 7. **Power tracks**: which tracks carry 5 V and GND from the screw terminal to the LED connectors, how many run in parallel, and whether any are reinforced with solder or wire (they are plain veroboard copper; see [hardware.md](hardware.md#veroboard-power-tracks)).
 8. **Reverse-polarity protection** at the screw terminal: does a diode block a reversed supply? (Matters more now that the source can deliver 10 A.)
