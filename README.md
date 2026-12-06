@@ -14,9 +14,11 @@ Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the
 
 - Scrolls **"Merry Xmas!"** across the 8 × 32 matrix, changing the text colour (red, green, blue, white) on each pass.
 - Runs five animated patterns on the 110-pixel strip chain (rainbow cycle, theatre chase, colour wipe, scanner, fade) and moves on to the next when each finishes. Colours are picked at random.
-- A **trimmer potentiometer** sets overall brightness.
+- A **trimmer potentiometer** sets overall brightness (smoothed, so it doesn't flicker).
 - A **push button** randomises the matrix text colour while held.
-- **Wireless firmware updates** via ArduinoOTA (hostname `xmas8266`, port 8266).
+- **Wireless firmware updates** via ArduinoOTA (hostname `xmas8266`, port 8266), with an optional password.
+- A shared **power limiter** keeps the estimated load within the supply's rating.
+- The lights run even if WiFi is down; the sign reconnects on its own.
 - Both the matrix and the strip are driven without blocking, using the Adafruit "multitasking" pattern (`millis()`-based updates, no `delay()` in the main loop).
 
 ## Hardware at a glance
@@ -55,7 +57,7 @@ docs/media/                        compressed demo videos
 
 ## Status
 
-The firmware as published here behaves exactly as the original working build, except that WiFi credentials have moved to `secrets.h`. Known issues and planned features are listed in [docs/roadmap.md](docs/roadmap.md).
+The first commit is the original working build (with WiFi credentials moved to `secrets.h`). Later commits fix bugs found in review and add safeguards (see [docs/roadmap.md](docs/roadmap.md)). **Those later changes compile cleanly but have not yet been run on the physical sign.** If anything misbehaves, the first commit is the known-good firmware. Planned features are also listed in the roadmap.
 
 ## Credits and licence
 

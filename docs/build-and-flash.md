@@ -10,7 +10,7 @@
   - **Adafruit GFX Library** (and its dependency **Adafruit BusIO**)
   - **Adafruit NeoMatrix**
 
-Compile-tested with Adafruit NeoPixel 1.15.5, GFX 1.12.6, NeoMatrix 1.3.3, BusIO 1.17.4.
+Compile-tested with Adafruit NeoPixel 1.15.5, GFX 1.12.6, NeoMatrix 1.3.3, BusIO 1.17.4. The current sketch uses about 322 kB of flash (30 %) and 28.6 kB of RAM (34 %) on the D1 Mini, so there is plenty of room for more features.
 
 ## 2. Configure WiFi
 
@@ -47,7 +47,7 @@ Ready
 IP address: 192.168.x.x
 ```
 
-If it prints "Connection Failed! Rebooting..." repeatedly, check the SSID/password in `secrets.h` and that you are on a 2.4 GHz network.
+The lights start immediately, even without WiFi; "Ready" and the IP address appear once the connection is up. If they never appear, check the SSID/password in `secrets.h` and that you are on a 2.4 GHz network. The sign retries the connection every 30 s.
 
 ## 5. Update over the air
 
@@ -64,14 +64,16 @@ python "%LOCALAPPDATA%\Arduino15\packages\esp8266\hardware\esp8266\2.7.4\tools\e
 
 (On macOS/Linux the core lives under `~/Library/Arduino15` or `~/.arduino15`.)
 
-> There is **no OTA password** in the current firmware. Anyone on your WiFi can flash the sign. Setting one is on the roadmap; until then, keep the sign on a trusted network.
+**OTA password (recommended):** by default anyone on your WiFi can flash the sign. Uncomment and set `OTAPSK` in `secrets.h`, flash once, and from then on the IDE (or `espota.py ... -a <password>`) must supply the same password.
 
 ## 6. Check it's alive
 
 - The strip should start with a blue scanner, then cycle through patterns.
-- The matrix should scroll **"Merry Xmas!"**.
-- The trimmer pot should change brightness (turning it fully down switches everything off).
+- The matrix should scroll **"Merry Xmas!"** fully across and off the left edge, then restart in the next colour.
+- The trimmer pot should change brightness smoothly (turning it fully down switches everything off).
 - Holding the button changes the matrix text colour.
+
+To change the message, edit `MESSAGE` near the top of the sketch.
 
 ## Troubleshooting
 

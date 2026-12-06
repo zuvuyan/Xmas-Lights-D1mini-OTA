@@ -24,7 +24,7 @@ D1 Mini label → ESP8266 GPIO, as defined by the ESP8266 Arduino core's `pins_a
 
 | Label | GPIO | Used for | Notes |
 |---|---|---|---|
-| `D0` | 16 | Push button (active low) | GPIO16 has **no internal pull-up** on ESP8266; the sketch's `INPUT_PULLUP` has no effect here, so the board must supply an external pull-up (to be confirmed on the physical board — see [circuit.md](circuit.md)). |
+| `D0` | 16 | Push button (active low) | GPIO16 has **no internal pull-up** on ESP8266 (the core ignores `INPUT_PULLUP` for this pin), so the board must supply an external pull-up (to be confirmed on the physical board — see [circuit.md](circuit.md)). The sketch declares the pin `INPUT`. |
 | `D3` | 0 | Matrix data | Boot-strapping pin: must be high at reset or the chip enters flash mode instead of running the sketch. It works in this build; don't add anything that pulls this line low at power-up. |
 | `D4` | 2 | Strip data (110 px) | Boot-strapping pin and the on-board LED (inverted). The on-board LED will flicker with the data stream. |
 | `A0` | ADC0 | Brightness pot | D1 Mini has an on-board divider: input range 0–3.3 V reads 0–1023. |
@@ -46,7 +46,7 @@ The sign never needs anything close to that, but the margin is thinner than it l
 | Matrix showing white text (several dozen lit pixels × up to 60 mA) | ≈ 2–4 A |
 | Both together | can exceed 3 A |
 
-So **keep the brightness pot well below maximum** with the current firmware. A firmware power limiter is on the roadmap.
+The firmware now includes a shared **power limiter**: before each frame it estimates the current from the pixel data and scales the frame down if the combined matrix + strip load would exceed `SUPPLY_MA - RESERVE_MA` (3000 − 250 mA by default; constants at the top of the sketch). The numbers are estimates (20 mA per colour channel, 1 mA idle per pixel), not measurements, so until you have measured the real draw it is sensible to **keep the brightness pot below maximum** and watch the supply for heat or voltage sag. If you use a different supply, change `SUPPLY_MA`.
 
 Good practice used (or to use) with long WS2812 runs:
 

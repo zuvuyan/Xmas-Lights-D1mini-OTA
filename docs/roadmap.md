@@ -1,17 +1,29 @@
 # Roadmap
 
-## Known issues in the original firmware
+## Issues found in the original firmware
 
-| # | Issue | Effect |
+All of these are addressed in the current firmware. **They are compile-verified only (ESP8266 core 2.7.4, `d1_mini`); none has been run on the physical sign yet.** Each has its own commit; see `git log`.
+
+| # | Issue in the original | Status |
 |---|---|---|
-| 1 | `setBrightness()` is called every loop from a noisy `analogRead(A0)` | The Adafruit library rescales stored pixel data in place on each call, so colours slowly degrade, most visibly in the Scanner's fading tail. Brightness also jitters. |
-| 2 | `StickComplete()` lets `patternindex` reach 6, which matches no pattern | After Fade, the previous pattern repeats once before the cycle wraps to Rainbow. |
-| 3 | `NeoPatterns::Increment()` tests `Index <= 0` on an unsigned value in REVERSE mode | Reverse patterns would run away (no pattern currently uses reverse). |
-| 4 | Scroll end is a hard-coded `-36` | Changing the message needs a manual re-tune of the number. |
-| 5 | `pinMode(D0, INPUT_PULLUP)` does nothing on GPIO16 | The button needs an external pull-up (see [circuit.md](circuit.md)). The button is also not debounced. |
-| 6 | WiFi failure loops `ESP.restart()` every 5 s | A sign with no WiFi never shows any lights. |
-| 7 | No OTA password | Anyone on the network can flash the sign. |
-| 8 | No current limit | At full brightness with white text and bright patterns the load can exceed the 3 A supply (see [hardware.md](hardware.md#power)). |
+| 1 | `setBrightness()` called every loop from a noisy `analogRead(A0)`. The Adafruit library rescales stored pixel data in place on each call, so colours slowly degrade (most visibly in the Scanner tail) and brightness jitters. | Fixed: 50 Hz sample, smoothed, applied only on real change; starts at the pot's setting. |
+| 2 | `StickComplete()` let `patternindex` reach 6, matching no pattern, so Fade ran twice per cycle. | Fixed: modulo cycling. |
+| 3 | `Increment()` tested an unsigned `Index <= 0` in REVERSE mode, so a reverse pattern starting at 0 would run away. | Fixed (no pattern used reverse, so no visible change). |
+| 4 | Scroll end hard-coded at `-36`. | Fixed: derived from the measured message width. **Behaviour change:** the message now scrolls fully off the left edge (~14.5 s per pass, was ~10 s with "Xmas!" left on screen when it jumped back). |
+| 5 | `pinMode(D0, INPUT_PULLUP)` does nothing on GPIO16. | Declared `INPUT` with a comment; the button circuit needs an external pull-up (confirm on the board, see [circuit.md](circuit.md)). |
+| 6 | The button passed a 24-bit colour to a 16-bit RGB565 text colour, giving meaningless colours. | Fixed: converted with `matrix.Color()`. Colours while the button is held will look different (a proper colour wheel). |
+| 7 | WiFi failure looped `ESP.restart()` every 5 s, so with no network the sign never lit. | Fixed: lights start immediately, OTA starts when WiFi connects, reconnection is retried every 30 s. |
+| 8 | No OTA password. | Optional: define `OTAPSK` in `secrets.h`. |
+| 9 | No current limit; full brightness with white text and bright patterns could exceed the 3 A supply. | Added: shared estimated-current limiter (constants at the top of the sketch). **Estimates only. The real draw has not been measured.** |
+
+## To verify on the hardware
+
+- Flash the new build (over OTA or USB) and watch each pattern complete a full cycle, including the end of Fade.
+- Turn the pot slowly: brightness should change smoothly, reach fully off and fully bright, and not flicker.
+- Check the scroll restarts cleanly after "Merry Xmas!" leaves the left edge.
+- Hold the button: the text colour should change; release: it keeps the last colour until the next pass.
+- Power-cycle with the router off: lights should run; once the router is back, `xmas8266` should appear within about 30 s.
+- If you have a USB power meter or bench supply, check the supply current at maximum brightness against `SUPPLY_MA`.
 
 ## Planned features
 
