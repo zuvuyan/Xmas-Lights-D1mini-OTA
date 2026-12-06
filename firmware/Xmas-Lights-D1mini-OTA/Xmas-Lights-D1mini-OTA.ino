@@ -507,8 +507,11 @@ void setup()
 
   //// END OTA Setup ///////////////////
 
-  // Setup a control button
-  pinMode(D0, INPUT_PULLUP);
+  // Setup a control button (active low).
+  // D0 is GPIO16, which has NO internal pull-up on the ESP8266 (the core
+  // ignores INPUT_PULLUP there), so the button circuit needs an external
+  // pull-up to 3V3. Declared INPUT to say what actually happens.
+  pinMode(D0, INPUT);
     
   //////////////// Initialize all the pixelStrips ///////////////////////
 	
@@ -577,39 +580,22 @@ unsigned long mlastUpdate = millis(); // last update of matrix position
 void loop()
 {
     ArduinoOTA.handle();
-    
-    setstripbright(); //set brightness with pot  
-    
-    // Switch patterns on a button press:
+
+    setstripbright(); // set brightness with pot (rate-limited)
+
+    // While the button is held, give the matrix text a random colour.
+    // Stick.Wheel() returns 24-bit RGB but the matrix text colour is 16-bit
+    // RGB565, so convert (the original passed the 24-bit value straight in,
+    // which truncated it to meaningless colours).
     if (digitalRead(D0) == LOW) // Button #1 pressed
     {
-        // Set stick to all red
-        //Stick.ColorSet(Stick.Color(255, 0, 0));
-        
-        //Stick.ColorSet(Stick.Wheel(random(255)));
-        matrix.setTextColor(Stick.Wheel(random(255)));
-        //x = matrix.width();  //Reset txt position
-
-        // And update the stick
-        Stick.Update();
-
-        // Update the Matrix
-        MatrixUpdate(150); 
-        
+        uint32_t c = Stick.Wheel(random(255));
+        matrix.setTextColor(matrix.Color(Stick.Red(c), Stick.Green(c), Stick.Blue(c)));
     }
-    else // Back to normal operation
-    {
-        // Restore all pattern parameters to normal values
-        // NULL
- 
-        // And update the stick
-        Stick.Update();
 
-        // Update the Matrix
-        MatrixUpdate(150); 
-		
-		
-    }  // END ELSE  
+    // Update the strip chain and the matrix
+    Stick.Update();
+    MatrixUpdate(150);
 }
 //////////////////////////  END LOOP  //////////////////////
 
