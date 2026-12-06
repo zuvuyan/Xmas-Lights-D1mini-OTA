@@ -7,4 +7,4 @@ This project builds on the work of others:
 - **OTA update code**: from the ESP8266 Arduino core's `ArduinoOTA` examples (`BasicOTA`).
 - **Libraries**: Adafruit NeoPixel, Adafruit GFX, Adafruit NeoMatrix and the ESP8266 Arduino core, each under its own licence (see the respective repositories).
 
-> **Before making this repository public:** confirm the licence terms of the Adafruit tutorial code and the ESP8266 core examples, and make sure the MIT licence in `LICENSE` is compatible with code derived from them. The MIT licence here covers only the original work in this repository; derived portions keep their original terms.
+> **Licensing of derived code:** the MIT licence in `LICENSE` covers only the original work in this repository. Portions derived from the sources above keep the terms they were published under, and the links above are the place to check them. This repository was made public on 6 December 2026 as a personal hobby project, with the sources credited. If you hold rights in any of that material and would like it changed, credited differently or removed, please open an issue.
