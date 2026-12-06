@@ -201,6 +201,7 @@ class NeoPatterns : public Adafruit_NeoPixel
     
     uint32_t Color1, Color2;  // What colors are in use
     uint16_t TotalSteps;  // total number of steps in the pattern
+    uint16_t FadeSteps;   // steps from Color1 to Color2 in one direction (Fade only)
     uint16_t Index;  // current step within the pattern
     
     void (*OnComplete)();  // Callback on completion of pattern
@@ -408,26 +409,34 @@ class NeoPatterns : public Adafruit_NeoPixel
         Increment();
     }
     
-    // Initialize for a Fade
-    void Fade(uint32_t color1, uint32_t color2, uint16_t steps, uint8_t interval, direction dir = FORWARD)
+    // Initialize for a Fade. The whole strip fades from color1 to color2 and
+    // back again, "cycles" times (steps = steps in one direction, so one full
+    // cycle is steps * 2 updates). The pattern ends, and calls OnComplete,
+    // after the last cycle. (It used to be a single one-way fade of about 6 s.)
+    void Fade(uint32_t color1, uint32_t color2, uint16_t steps, uint8_t interval, uint8_t cycles = 1, direction dir = FORWARD)
     {
         ActivePattern = FADE;
         Interval = interval;
-        TotalSteps = steps;
+        FadeSteps = steps;
+        TotalSteps = steps * 2 * cycles;
         Color1 = color1;
         Color2 = color2;
         SetDirection(dir);
     }
-    
+
     // Update the Fade Pattern
     void FadeUpdate()
     {
-        // Calculate linear interpolation between Color1 and Color2
+        // Position along the colour ramp: 0 -> FadeSteps -> 0 (triangle wave)
+        uint16_t phase = Index % (FadeSteps * 2);
+        uint16_t pos = (phase < FadeSteps) ? phase : (FadeSteps * 2 - phase);
+
+        // Linear interpolation between Color1 and Color2
         // Optimise order of operations to minimize truncation error
-        uint8_t red = ((Red(Color1) * (TotalSteps - Index)) + (Red(Color2) * Index)) / TotalSteps;
-        uint8_t green = ((Green(Color1) * (TotalSteps - Index)) + (Green(Color2) * Index)) / TotalSteps;
-        uint8_t blue = ((Blue(Color1) * (TotalSteps - Index)) + (Blue(Color2) * Index)) / TotalSteps;
-        
+        uint8_t red = ((Red(Color1) * (FadeSteps - pos)) + (Red(Color2) * pos)) / FadeSteps;
+        uint8_t green = ((Green(Color1) * (FadeSteps - pos)) + (Green(Color2) * pos)) / FadeSteps;
+        uint8_t blue = ((Blue(Color1) * (FadeSteps - pos)) + (Blue(Color2) * pos)) / FadeSteps;
+
         ColorSet(Color(red, green, blue));
         show();
         Increment();
@@ -886,8 +895,16 @@ void StickComplete()
              Stick.Scanner(Stick.Wheel(random(255)), 55);
             break;
         case FADE:
-            Stick.Fade(Stick.Wheel(random(255)), Stick.Wheel(random(255)), 32, 200, FORWARD);
+        {
+            // Pick two colours well apart on the colour wheel (a third to two
+            // thirds of the way round), so the fade is always clearly visible.
+            // The uint8_t arithmetic wraps round the wheel.
+            uint8_t hue = random(255);
+            uint8_t hue2 = hue + 85 + random(86);
+            // 50 steps each way at 100 ms = 5 s one way; there and back, twice = 20 s.
+            Stick.Fade(Stick.Wheel(hue), Stick.Wheel(hue2), 50, 100, 2, FORWARD);
             break;
+        }
         default:
             break;
     }
