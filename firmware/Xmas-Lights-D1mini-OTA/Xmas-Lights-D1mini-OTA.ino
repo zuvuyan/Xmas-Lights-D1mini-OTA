@@ -60,6 +60,10 @@ Adafruit_NeoMatrix matrix = Adafruit_NeoMatrix(32, 8, MATRIX_PIN,
 const uint16_t colors[] = {
   matrix.Color(255, 0, 0), matrix.Color(0, 255, 0), matrix.Color(0, 0, 255), matrix.Color(255, 255, 255), matrix.Color(0, 0, 0) };
   
+// Text scrolled across the matrix
+const char MESSAGE[] = "Merry Xmas!";
+uint16_t messageWidth = 0;  // pixel width of MESSAGE, measured in setup()
+
 // reading A0 for brightness
 const int analogInPin = A0;  // ESP8266 Analog Pin ADC0 = A0
 int sensorValue = 0;  // value read from the pot
@@ -439,6 +443,11 @@ void setup()
     matrix.setTextColor(colors[0]);
     matrix.fillScreen(0);
     matrix.show();
+
+    // Measure the message so the scroll limit follows the text
+    int16_t bx, by; uint16_t bw, bh;
+    matrix.getTextBounds(MESSAGE, 0, 0, &bx, &by, &bw, &bh);
+    messageWidth = bw;
 	  
     // Kick off a pattern
     //Ring1.TheaterChase(Ring1.Color(255,255,0), Ring1.Color(0,0,50), 100);
@@ -464,10 +473,11 @@ unsigned long mlastUpdate = millis(); // last update of matrix position
             //Update the message
             matrix.fillScreen(0);
             matrix.setCursor(x, 0);
-            matrix.print(F("Merry Xmas!    "));
-            // matrix.print(F("Happy New Year!        "));
-    
-            if(--x < -36) {   //was 36 & 64 for new year
+            matrix.print(MESSAGE);
+
+            // Restart once the whole message has scrolled off the left edge.
+            // (Previously a hard-coded -36, tuned by hand for the old text.)
+            if(--x < -(int)messageWidth) {
                x = matrix.width();
 
                //SWITCH COLORS
