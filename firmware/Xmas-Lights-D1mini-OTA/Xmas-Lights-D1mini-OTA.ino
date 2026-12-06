@@ -61,9 +61,21 @@ Adafruit_NeoMatrix matrix = Adafruit_NeoMatrix(32, 8, MATRIX_PIN,
 const uint16_t colors[] = {
   matrix.Color(255, 0, 0), matrix.Color(0, 255, 0), matrix.Color(0, 0, 255), matrix.Color(255, 255, 255), matrix.Color(0, 0, 0) };
   
-// Text scrolled across the matrix
-const char MESSAGE[] = "Merry Xmas!";
-uint16_t messageWidth = 0;  // pixel width of MESSAGE, measured in setup()
+// Text scrolled across the matrix. It can be changed from the web page
+// (setMessage() below); it is kept in RAM only, so it returns to the default
+// whenever the sign restarts.
+#define MESSAGE_MAX 30  // longest message, in characters
+#define DEFAULT_MESSAGE "Merry Xmas!"
+char message[MESSAGE_MAX + 1] = DEFAULT_MESSAGE;
+uint16_t messageWidth = 0;  // pixel width of the message, measured by measureMessage()
+
+// Measure the message so the scroll limit follows the text
+void measureMessage()
+{
+    int16_t bx, by; uint16_t bw, bh;
+    matrix.getTextBounds(message, 0, 0, &bx, &by, &bw, &bh);
+    messageWidth = bw;
+}
 
 // reading A0 for brightness
 const int analogInPin = A0;  // ESP8266 Analog Pin ADC0 = A0
@@ -574,11 +586,8 @@ void setup()
     matrix.fillScreen(0);
     matrix.show();
 
-    // Measure the message so the scroll limit follows the text
-    int16_t bx, by; uint16_t bw, bh;
-    matrix.getTextBounds(MESSAGE, 0, 0, &bx, &by, &bw, &bh);
-    messageWidth = bw;
-	  
+    measureMessage();  // so the scroll limit follows the text
+
     // Kick off a pattern
     //Ring1.TheaterChase(Ring1.Color(255,255,0), Ring1.Color(0,0,50), 100);
     //Ring2.RainbowCycle(3);
@@ -605,7 +614,7 @@ unsigned long mlastUpdate = millis(); // last update of matrix position
             //Update the message
             matrix.fillScreen(0);
             matrix.setCursor(x, 0);
-            matrix.print(MESSAGE);
+            matrix.print(message);
 
             // Restart once the whole message has scrolled off the left edge.
             // (Previously a hard-coded -36, tuned by hand for the old text.)
@@ -626,11 +635,35 @@ unsigned long mlastUpdate = millis(); // last update of matrix position
     }
             
 
+// Replace the scrolling text. Only printable ASCII is kept (the matrix font has
+// nothing else), spaces at both ends are trimmed and the length is capped at
+// MESSAGE_MAX. An empty result restores the default. The scroll restarts from
+// the right-hand edge.
+void setMessage(String text)
+{
+    text.trim();
+    char buf[MESSAGE_MAX + 1];
+    size_t n = 0;
+    for (size_t i = 0; i < text.length() && n < MESSAGE_MAX; i++)
+    {
+        const char c = text[i];
+        if (c >= 0x20 && c <= 0x7E) buf[n++] = c;
+    }
+    while (n > 0 && buf[n - 1] == ' ') n--;  // characters dropped above may have left a trailing space
+    buf[n] = '\0';
+
+    strcpy(message, (n > 0) ? buf : DEFAULT_MESSAGE);
+    measureMessage();
+    x = matrix.width();
+}
+
 // Status web page ///////////////////////////////////////////////////////////
-// Read-only live readings, served from http://xmas8266.local/ (or the sign's IP):
-// the firmware's current estimates, brightness, the pot's raw reading, the
-// limiter state, and a box to compare the estimate with a meter reading.
-// There is no password: anyone on your WiFi can view it, and press "Reset peak".
+// Live readings, served from http://xmas8266.local/ (or the sign's IP): the
+// firmware's current estimates, brightness, the pot's raw reading, the limiter
+// state, and a box to compare the estimate with a meter reading. It also has a
+// box to change the scrolling text.
+// There is no password: anyone on your WiFi can view it, press "Reset peak",
+// and change the text.
 #define D1_MINI_MA 80  // typical D1 Mini current, added to the LED estimate on the page
 
 ESP8266WebServer server(80);
@@ -671,6 +704,10 @@ button{font-size:.9rem;padding:.25rem .6rem}
 <tr><td>Pattern</td><td id="pat"></td></tr>
 <tr><td>Uptime / WiFi / free memory</td><td><span id="up"></span> &middot; <span id="rssi"></span> dBm &middot; <span id="heap"></span> B</td></tr>
 </table>
+<h1 style="margin-top:1rem">Scrolling text</h1>
+<div><input id="msg" type="text" maxlength="30" style="width:100%;box-sizing:border-box" placeholder="Merry Xmas!"></div>
+<div style="margin-top:.4rem"><button id="msgset">Set text</button> <span id="msgst" class="small"></span></div>
+<div class="small">Up to 30 characters, ordinary keyboard characters only. Setting it restarts the scroll. The sign goes back to "Merry Xmas!" whenever it restarts. Leave the box empty and press Set to restore the default.</div>
 <h1 style="margin-top:1rem">Compare with a meter</h1>
 <div>Supply reading <input id="meter" type="number" step="0.01" min="0" placeholder="A"> A
  &rarr; meter &divide; estimate = <b id="ratio">&ndash;</b></div>
@@ -702,7 +739,19 @@ async function tick(){
 }
 $('meter').addEventListener('input',ratio);
 $('rp').addEventListener('click',()=>fetch('/resetpeak',{method:'POST'}).then(tick));
-tick();setInterval(tick,1000);
+async function loadMsg(){
+ try{$('msg').value=await(await fetch('/message',{cache:'no-store'})).text();}catch(e){}
+}
+async function setMsg(){
+ $('msgst').textContent='sending...';
+ try{
+  const r=await fetch('/message',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'text='+encodeURIComponent($('msg').value)});
+  $('msg').value=await r.text();$('msgst').textContent=r.ok?'set':'failed';
+ }catch(e){$('msgst').textContent='failed';}
+}
+$('msgset').addEventListener('click',setMsg);
+$('msg').addEventListener('keydown',e=>{if(e.key==='Enter')setMsg();});
+loadMsg();tick();setInterval(tick,1000);
 </script></body></html>)rawliteral";
 
 void handleRoot()
@@ -738,11 +787,34 @@ void handleResetPeak()
     server.send(204, "text/plain", "");
 }
 
+// GET /message returns the current scrolling text as plain text
+void handleMessageGet()
+{
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "text/plain", message);
+}
+
+// POST /message with a form field "text" sets it, and returns the text as
+// actually accepted (after filtering, trimming and the length cap)
+void handleMessagePost()
+{
+    if (!server.hasArg("text"))
+    {
+        server.send(400, "text/plain", "missing text");
+        return;
+    }
+    setMessage(server.arg("text"));
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "text/plain", message);
+}
+
 void startWebServer()
 {
     server.on("/", HTTP_GET, handleRoot);
     server.on("/status", HTTP_GET, handleStatus);
     server.on("/resetpeak", HTTP_POST, handleResetPeak);
+    server.on("/message", HTTP_GET, handleMessageGet);
+    server.on("/message", HTTP_POST, handleMessagePost);
     server.begin();
     MDNS.addService("http", "tcp", 80);  // advertise alongside the OTA service
 }

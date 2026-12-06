@@ -82,9 +82,10 @@ Once the sign is on WiFi it serves a small page you can open from any phone or P
 - **`http://xmas8266.local/`**, or the sign's IP address (printed on the serial port at boot, and listed as `xmas8266` in your router's client list). If `.local` doesn't resolve on your PC, use the IP address.
 - It refreshes every second and shows: brightness and the pot's raw reading, the firmware's current estimate for the matrix, the strip chain and the total (with the D1 Mini's typical 80 mA added), the LED budget, whether the **limiter is engaged**, the **peak** estimate since boot (with a *Reset peak* button), the current pattern, uptime, WiFi signal and free memory.
 - **Compare with a meter:** type the bench supply's reading in amps into the box and it shows *meter ÷ estimate*. Send me that ratio together with the pot position and the matching figures from the page.
-- `http://xmas8266.local/status` returns the same data as JSON.
+- **Scrolling text:** type up to 30 characters into the *Scrolling text* box and press *Set text* (or Enter). The scroll restarts from the right-hand edge with the new text. Only ordinary keyboard characters (printable ASCII) are kept, because the matrix font has nothing else; anything else is dropped, spaces at both ends are trimmed, and the box shows what the sign actually accepted. Leaving the box empty and pressing *Set text* restores **"Merry Xmas!"**. The custom text is held in RAM only, so the sign always starts on "Merry Xmas!" after a power-up or reset.
+- `http://xmas8266.local/status` returns the readings as JSON. `GET /message` returns the current text, and `POST /message` with a form field `text` sets it.
 
-The page is **read-only** apart from *Reset peak*, but it has **no password**: anyone on your WiFi can open it. It needs no serial cable, so it works while the sign is wired up and running on the bench supply.
+The page is **read-only** apart from *Reset peak* and the scrolling-text box, but it has **no password**: anyone on your WiFi can open it, reset the peak and change the text. It needs no serial cable, so it works while the sign is wired up and running on the bench supply.
 
 ## Troubleshooting
 
