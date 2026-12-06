@@ -144,16 +144,30 @@ class NeoPatterns : public Adafruit_NeoPixel
         }
         else // Direction == REVERSE
         {
-            --Index;
-            if (Index <= 0)
+            // Index is unsigned, so test for 0 *before* decrementing: the
+            // original "--Index; if (Index <= 0)" wrapped to 65535 whenever
+            // a reverse pattern started at Index 0.
+            if (Index == 0)
             {
                 Index = TotalSteps-1;
                 if (OnComplete != NULL)
                 {
-                    OnComplete(); // call the comlpetion callback
+                    OnComplete(); // call the completion callback
                 }
             }
+            else
+            {
+                --Index;
+            }
         }
+    }
+
+    // Set direction and put Index at the matching end of the pattern
+    // (call after TotalSteps has been set)
+    void SetDirection(direction dir)
+    {
+        Direction = dir;
+        Index = (dir == REVERSE) ? TotalSteps-1 : 0;
     }
     
     // Reverse pattern direction
@@ -177,8 +191,7 @@ class NeoPatterns : public Adafruit_NeoPixel
         ActivePattern = RAINBOW_CYCLE;
         Interval = interval;
         TotalSteps = 255;
-        Index = 0;
-        Direction = dir;
+        SetDirection(dir);
     }
     
     // Update the Rainbow Cycle Pattern
@@ -200,8 +213,7 @@ class NeoPatterns : public Adafruit_NeoPixel
         TotalSteps = numPixels();
         Color1 = color1;
         Color2 = color2;
-        Index = 0;
-        Direction = dir;
+        SetDirection(dir);
    }
     
     // Update the Theater Chase Pattern
@@ -229,8 +241,7 @@ class NeoPatterns : public Adafruit_NeoPixel
         Interval = interval;
         TotalSteps = numPixels();
         Color1 = color;
-        Index = 0;
-        Direction = dir;
+        SetDirection(dir);
     }
     
     // Update the Color Wipe Pattern
@@ -248,7 +259,7 @@ class NeoPatterns : public Adafruit_NeoPixel
         Interval = interval;
         TotalSteps = (numPixels() - 1) * 2;
         Color1 = color1;
-        Index = 0;
+        SetDirection(FORWARD); // the scanner only runs forward; don't inherit a previous pattern's direction
     }
 
     // Update the Scanner Pattern
@@ -281,8 +292,7 @@ class NeoPatterns : public Adafruit_NeoPixel
         TotalSteps = steps;
         Color1 = color1;
         Color2 = color2;
-        Index = 0;
-        Direction = dir;
+        SetDirection(dir);
     }
     
     // Update the Fade Pattern
@@ -531,9 +541,11 @@ void setstripbright() {
 // Stick Completion Callback
 void StickComplete()
 {
-    // patternindex - change to next pattern
-    if (patternindex > FADE) patternindex = 0; // loop around to 1st sequence
-    switch(++patternindex)
+    // patternindex - change to next pattern, cycling RAINBOW_CYCLE..FADE.
+    // (The original "if (patternindex > FADE) ... ++patternindex" let the
+    // index reach FADE+1, which matched no case, so Fade ran twice.)
+    patternindex = (patternindex % FADE) + 1;
+    switch(patternindex)
     {
         case RAINBOW_CYCLE:
             Stick.RainbowCycle(100, FORWARD);
