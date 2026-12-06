@@ -59,7 +59,7 @@ docs/media/                        compressed demo videos
 
 ## Status
 
-The first commit is the original working build (with WiFi credentials moved to `secrets.h`). Later commits fix bugs found in review and add safeguards (see [docs/roadmap.md](docs/roadmap.md)). **Those later changes compile cleanly but have not yet been run on the physical sign.** If anything misbehaves, the first commit is the known-good firmware. Planned features are also listed in the roadmap.
+The first commit is the original working build (with WiFi credentials moved to `secrets.h`). Later commits fix bugs found in review, add safeguards and add the web page features (see [docs/roadmap.md](docs/roadmap.md)). **The current firmware is running on the physical sign** and its features have been tested there; the roadmap lists what is still to be checked (mainly heat and full-brightness current) and what is planned. If anything misbehaves, the first commit is the known-good original firmware.
 
 ## Credits and licence
 
