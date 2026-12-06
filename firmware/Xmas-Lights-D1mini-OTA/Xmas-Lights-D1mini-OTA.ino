@@ -637,6 +637,24 @@ void serviceWiFi()
     if (otaStarted) ArduinoOTA.handle();
 }
 
+// Power log ///////////////////////////////////////////////////////////////////
+// Every POWER_LOG_MS, print the firmware's current estimate on the serial port
+// (115200 baud) so it can be compared with a meter on the supply. The estimate
+// covers the LEDs only; add roughly 80 mA for the D1 Mini. Set to 0 to disable.
+#define POWER_LOG_MS 5000
+
+void logPower()
+{
+#if POWER_LOG_MS > 0
+    static unsigned long lastLog = 0;
+    if ((millis() - lastLog) < POWER_LOG_MS) return;
+    lastLog = millis();
+    Serial.printf("Power estimate: matrix %u mA, strip %u mA, LEDs %u mA (+~80 mA D1 Mini), brightness %u/255\n",
+                  (unsigned)matrixMa, (unsigned)stripMa, (unsigned)(matrixMa + stripMa),
+                  (unsigned)appliedBrightness);
+#endif
+}
+
 // Main loop ///////////////////////////////////////////////////////////////////
 void loop()
 {
@@ -657,6 +675,8 @@ void loop()
     // Update the strip chain and the matrix
     Stick.Update();
     MatrixUpdate(150);
+
+    logPower();
 }
 //////////////////////////  END LOOP  //////////////////////
 

@@ -39,7 +39,7 @@ arduino-cli upload -p COM5 --fqbn esp8266:esp8266:d1_mini firmware/Xmas-Lights-D
 
 Replace `COM5` with your port (`arduino-cli board list`). In the IDE: select the board and port, then Upload.
 
-Open the serial monitor at **115200 baud**. You should see:
+Open the serial monitor at **115200 baud**. (Every 5 s it also prints a `Power estimate:` line with the firmware's estimate of the LED current; see [hardware.md](hardware.md#measured-current).) You should see:
 
 ```
 Booting

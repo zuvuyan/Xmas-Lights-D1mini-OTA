@@ -72,6 +72,25 @@ Estimates for the firmware at **full pot brightness** (not measurements):
 | Matrix showing white text (several dozen lit pixels × up to 60 mA) | ≈ 2–4 A |
 | Both together | up to roughly 4–6 A |
 
+### Measured current
+
+| Conditions | Measured |
+|---|---|
+| D1 Mini + 8×32 matrix + 60-pixel strip, at the builder's **current brightness setting** (pot position not recorded), **50-pixel window string disconnected** | **about 0.7 A** in total |
+
+What this tells us (the idle figures are datasheet-style estimates, not measurements):
+
+- Just powered, with every pixel dark, the board would draw about **0.4 A**: the D1 Mini (about 80 mA) plus about 1 mA for each of the 316 connected pixels. So roughly **0.3 A** of the 0.7 A is lit pixels.
+- At this setting the sign uses about a quarter of the firmware's 2.75 A LED budget, so the limiter does not engage, and the slide switch, veroboard tracks and connectors are all well inside their limits.
+- It is **not** the worst case. It is at an ordinary brightness, with the 50-pixel string disconnected. The worst case (pot at maximum, white text on the matrix, a bright strip pattern, the string connected) has not been measured. The 2–4 A estimates in the table above are still unverified.
+
+**Please measure next:**
+
+1. Pot at maximum, strip chain running each pattern in turn (note the peak reading), matrix text in white (the fourth colour in the cycle).
+2. The same with the 50-pixel window string connected. It is part of the same 110-pixel chain, so it lights with the patterns, and it adds roughly 50/60 of the strip's share.
+
+The firmware prints its own estimate every 5 s on the serial port (115200 baud), for example `Power estimate: matrix 410 mA, strip 150 mA, LEDs 560 mA (+~80 mA D1 Mini), brightness 128/255`. Compare that with your meter at the same moment. If the meter reads noticeably higher or lower, tell me both numbers and I will adjust `MA_PER_CHANNEL` and `MA_IDLE_PER_PIXEL` to fit. Set `POWER_LOG_MS` to 0 to turn the log off.
+
 ### Firmware power limiter
 
 Before each frame the firmware estimates the current from the pixel data and scales the frame down if it would exceed either of two limits (constants at the top of the sketch):

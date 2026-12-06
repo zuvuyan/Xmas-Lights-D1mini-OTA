@@ -23,6 +23,7 @@ All of these are addressed in the current firmware. **They are compile-verified 
 - Check the scroll restarts cleanly after "Merry Xmas!" leaves the left edge.
 - Hold the button: the text colour should change; release: it keeps the last colour until the next pass.
 - Power-cycle with the router off: lights should run; once the router is back, `xmas8266` should appear within about 30 s.
+- The first measurement is in [hardware.md](hardware.md#measured-current): about 0.7 A at the normal brightness setting, string disconnected. Still to do: maximum brightness, each pattern, white text, and the window string connected; compare with the serial `Power estimate:` line.
 - Read the bench supply's current display at maximum brightness and compare it with the firmware's estimate. The firmware holds the LEDs to 2.75 A and each device to 2.5 A (JST-SM connectors are rated 3 A per contact), so expect the display to read at most about 3 A. Feel the veroboard tracks, leads and JST connectors for heat after a few minutes at full brightness.
 
 ## Hardware improvements
