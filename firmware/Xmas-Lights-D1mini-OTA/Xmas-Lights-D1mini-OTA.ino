@@ -10,10 +10,19 @@
 #include <WiFiUdp.h>
 #include <ArduinoOTA.h>
 #include <ESP8266WebServer.h>
+#include <time.h>
+#include <TZ.h>  // time-zone strings from the ESP8266 core, e.g. TZ_Europe_London
 
 // WiFi credentials live in secrets.h, which is git-ignored.
 // Copy secrets.example.h to secrets.h and fill in your own values.
 #include "secrets.h"
+
+// The dusk-to-night schedule needs the sign's approximate position to work out
+// sunset. Put SITE_LATITUDE and SITE_LONGITUDE (decimal degrees, north and east
+// positive) in secrets.h so they stay out of the public repository.
+#if !defined(SITE_LATITUDE) || !defined(SITE_LONGITUDE)
+#error "Add SITE_LATITUDE and SITE_LONGITUDE to secrets.h (see secrets.example.h)"
+#endif
 
 const char* ssid     = STASSID;
 const char* password = STAPSK;
@@ -663,6 +672,140 @@ void setMessage(String text)
     x = matrix.width();
 }
 
+// Dusk-to-night schedule ////////////////////////////////////////////////////
+// The lights come on at sunset plus an offset (by default 1 hour BEFORE sunset)
+// and go off at a set time at night (by default 01:00). The clock comes from NTP
+// once WiFi is up (see serviceWiFi()); sunset is worked out here from
+// SITE_LATITUDE / SITE_LONGITUDE in secrets.h, so no web service is needed.
+// While the lights are off the strip and matrix are blank, but WiFi, OTA and the
+// web page carry on. If the clock has not been set (e.g. no WiFi since boot) the
+// lights stay ON. The web page can override the schedule and change the two
+// times; those changes are kept in RAM only, so a restart returns to the
+// defaults below with the schedule active.
+#define SCHED_TZ                    TZ_Europe_London  // time zone (handles daylight saving)
+#define SCHED_DEFAULT_ON_OFFSET_MIN (-60)  // minutes after sunset to turn on (negative = before)
+#define SCHED_DEFAULT_OFF_MIN       60     // turn off at this many minutes after local midnight (60 = 01:00)
+#define SCHED_MODE_SCHEDULE 0
+#define SCHED_MODE_ON       1
+#define SCHED_MODE_OFF      2
+
+int  schedMode         = SCHED_MODE_SCHEDULE;
+int  schedOnOffsetMin  = SCHED_DEFAULT_ON_OFFSET_MIN;
+int  schedOffMin       = SCHED_DEFAULT_OFF_MIN;
+bool lightsOn          = true;  // are the strip and matrix running (true) or blank (false)?
+
+// Has the clock been set by NTP? (Anything after Nov 2023 means yes.)
+bool clockIsSet()
+{
+    return time(nullptr) > 1700000000L;
+}
+
+// Sunset, in minutes after 00:00 UTC, for a day of the year and a position.
+// NOAA's general solar calculation, good to about a minute or two. The sun is
+// treated as set when its centre is 0.833 degrees below the horizon.
+double sunsetUtcMinutes(int dayOfYear, double latDeg, double lonDeg)
+{
+    const double pi  = 3.14159265358979;
+    const double rad = pi / 180.0;
+    const double g   = 2.0 * pi / 365.0 * (dayOfYear - 1);  // fractional year, radians
+    const double eqTime = 229.18 * (0.000075 + 0.001868 * cos(g) - 0.032077 * sin(g)
+                                    - 0.014615 * cos(2 * g) - 0.040849 * sin(2 * g));
+    const double decl = 0.006918 - 0.399912 * cos(g) + 0.070257 * sin(g)
+                        - 0.006758 * cos(2 * g) + 0.000907 * sin(2 * g)
+                        - 0.002697 * cos(3 * g) + 0.00148 * sin(3 * g);
+    double c = cos(90.833 * rad) / (cos(latDeg * rad) * cos(decl)) - tan(latDeg * rad) * tan(decl);
+    if (c > 1.0)  c = 1.0;   // polar night or midnight sun: clamp rather than fail
+    if (c < -1.0) c = -1.0;
+    const double haDeg = acos(c) / rad;  // half the day length, in degrees
+    return 720.0 - 4.0 * (lonDeg - haDeg) - eqTime;  // (lon + ha would be sunrise)
+}
+
+// The "lights on" window that starts on the UTC day beginning at dayStart (a
+// multiple of 86400): sunset plus the offset, to the next off time after that.
+void scheduleWindow(time_t dayStart, time_t &onT, time_t &offT)
+{
+    struct tm g;
+    gmtime_r(&dayStart, &g);
+    const time_t sunset = dayStart + (time_t)(sunsetUtcMinutes(g.tm_yday + 1, SITE_LATITUDE, SITE_LONGITUDE) * 60.0);
+    onT = sunset + (time_t)schedOnOffsetMin * 60;
+
+    struct tm l;
+    localtime_r(&onT, &l);
+    l.tm_hour  = schedOffMin / 60;
+    l.tm_min   = schedOffMin % 60;
+    l.tm_sec   = 0;
+    l.tm_isdst = -1;
+    offT = mktime(&l);
+    if (offT <= onT)  // that time has already passed on the day the window opens: use the next day
+    {
+        l.tm_mday += 1;
+        l.tm_isdst = -1;
+        offT = mktime(&l);
+    }
+}
+
+// Does the schedule want the lights on at this moment?
+bool scheduleSaysOn(time_t now)
+{
+    const time_t today = now - (now % 86400);  // 00:00 UTC today
+    // Today's window, and yesterday's (it may run on past midnight)
+    for (int d = 0; d >= -1; d--)
+    {
+        time_t onT, offT;
+        scheduleWindow(today + (time_t)d * 86400, onT, offT);
+        if (now >= onT && now < offT) return true;
+    }
+    return false;
+}
+
+// Blank both the matrix and the strip chain
+void blankLights()
+{
+    matrix.fillScreen(0);
+    showMatrix();
+    Stick.ColorSet(0);
+}
+
+// Turn the lights on or off. On a change to "on" the patterns and scroll restart.
+// While off, the blank frame is re-sent every 5 s in case a data glitch lit a pixel.
+void applyLights(bool want)
+{
+    static unsigned long lastBlank = 0;
+    if (want && !lightsOn)
+    {
+        lightsOn = true;
+        if (patternindex < RAINBOW_CYCLE) patternindex = RAINBOW_CYCLE;
+        startPattern(patternindex);
+        x = matrix.width();
+    }
+    else if (!want && lightsOn)
+    {
+        lightsOn = false;
+        blankLights();
+        lastBlank = millis();
+    }
+    else if (!want && (millis() - lastBlank) > 5000)
+    {
+        blankLights();
+        lastBlank = millis();
+    }
+}
+
+// Decide once a second (or at once if force is true) whether the lights should be on
+void updateSchedule(bool force = false)
+{
+    static unsigned long lastCheck = 0;
+    if (!force && (millis() - lastCheck) < 1000) return;
+    lastCheck = millis();
+
+    bool want;
+    if (schedMode == SCHED_MODE_ON)        want = true;
+    else if (schedMode == SCHED_MODE_OFF)  want = false;
+    else if (!clockIsSet())                want = true;   // clock unknown: stay on
+    else                                   want = scheduleSaysOn(time(nullptr));
+    applyLights(want);
+}
+
 // Status web page ///////////////////////////////////////////////////////////
 // Live readings, served from http://xmas8266.local/ (or the sign's IP): the
 // firmware's current estimates, brightness, the pot's raw reading, the limiter
@@ -693,24 +836,21 @@ button{font-size:.9rem;padding:.25rem .6rem}
 .small{color:#8a97a8;font-size:.85rem;margin-top:.8rem}
 </style></head><body>
 <h1>xmas8266 <span id="st" class="small"></span></h1>
-<div>Brightness <span id="br"></span> / 255 (pot reading <span id="pot"></span> / 1023)</div>
-<div class="bar"><div id="brbar"></div></div>
-<table class="big">
-<tr><td>Matrix (estimate)</td><td><span id="mx"></span> mA</td></tr>
-<tr><td>Strip chain (estimate)</td><td><span id="sx"></span> mA</td></tr>
-<tr><td>LEDs total</td><td><span id="lt"></span> mA</td></tr>
-<tr><td>+ D1 Mini (typical)</td><td><span id="d1"></span> mA</td></tr>
-<tr><td><b>Board total (estimate)</b></td><td><b><span id="tt"></span> mA</b></td></tr>
-</table>
-<div class="small">LED budget <span id="bud"></span> mA, per device <span id="dev"></span> mA.</div>
-<div class="bar"><div id="ttbar"></div></div>
+<h1 style="margin-top:1rem">Schedule</h1>
+<div id="schst" class="small">&hellip;</div>
 <table>
-<tr><td>Limiter</td><td id="lim"></td></tr>
-<tr><td>Peak LED estimate since reset</td><td><span id="pk"></span> mA <button id="rp">Reset peak</button></td></tr>
-<tr><td>Pattern</td><td id="pat"></td></tr>
-<tr><td>Uptime / WiFi / free memory</td><td><span id="up"></span> &middot; <span id="rssi"></span> dBm &middot; <span id="heap"></span> B</td></tr>
+<tr><td>Lights</td><td><select id="schmode" style="font-size:1rem;padding:.3rem">
+<option value="schedule">Follow the schedule</option>
+<option value="on">Always on</option>
+<option value="off">Always off</option>
+</select></td></tr>
+<tr><td>Turn on (minutes after sunset; negative = before)</td><td><input id="schoff" type="number" min="-300" max="300" step="5"></td></tr>
+<tr><td>Turn off at</td><td><input id="schtime" type="time" style="width:auto"></td></tr>
 </table>
+<div style="margin-top:.4rem"><button id="schset">Apply</button> <span id="schmsg" class="small"></span></div>
+<div class="small">With the schedule on, the sign lights at dusk and blanks at night by itself. If its clock is not set (no WiFi since power-up) the lights stay on. These settings return to their defaults whenever the sign restarts.</div>
 <h1 style="margin-top:1rem">Pattern</h1>
+<div style="margin-bottom:.4rem">Now running: <b id="pat"></b></div>
 <div><select id="patsel" style="width:100%;font-size:1rem;padding:.3rem">
 <option value="auto">Auto cycle (all patterns in turn)</option>
 <option value="1">Rainbow cycle</option>
@@ -724,6 +864,26 @@ button{font-size:.9rem;padding:.25rem .6rem}
 <div><input id="msg" type="text" maxlength="30" style="width:100%;box-sizing:border-box" placeholder="Merry Xmas!"></div>
 <div style="margin-top:.4rem"><button id="msgset">Set text</button> <span id="msgst" class="small"></span></div>
 <div class="small">Up to 30 characters, ordinary keyboard characters only. Setting it restarts the scroll. The sign goes back to "Merry Xmas!" whenever it restarts. Leave the box empty and press Set to restore the default.</div>
+<h1 style="margin-top:1rem">Status</h1>
+<div>Brightness <span id="br"></span> / 255 (pot reading <span id="pot"></span> / 1023)</div>
+<div class="bar"><div id="brbar"></div></div>
+<table>
+<tr><td>Uptime / WiFi / free memory</td><td><span id="up"></span> &middot; <span id="rssi"></span> dBm &middot; <span id="heap"></span> B</td></tr>
+</table>
+<h1 style="margin-top:1rem">Power (estimates)</h1>
+<table class="big">
+<tr><td>Matrix (estimate)</td><td><span id="mx"></span> mA</td></tr>
+<tr><td>Strip chain (estimate)</td><td><span id="sx"></span> mA</td></tr>
+<tr><td>LEDs total</td><td><span id="lt"></span> mA</td></tr>
+<tr><td>+ D1 Mini (typical)</td><td><span id="d1"></span> mA</td></tr>
+<tr><td><b>Board total (estimate)</b></td><td><b><span id="tt"></span> mA</b></td></tr>
+</table>
+<div class="small">LED budget <span id="bud"></span> mA, per device <span id="dev"></span> mA.</div>
+<div class="bar"><div id="ttbar"></div></div>
+<table>
+<tr><td>Limiter</td><td id="lim"></td></tr>
+<tr><td>Peak LED estimate since reset</td><td><span id="pk"></span> mA <button id="rp">Reset peak</button></td></tr>
+</table>
 <h1 style="margin-top:1rem">Compare with a meter</h1>
 <div>Supply reading <input id="meter" type="number" step="0.01" min="0" placeholder="A"> A
  &rarr; meter &divide; estimate = <b id="ratio">&ndash;</b></div>
@@ -779,7 +939,25 @@ async function setPat(){
  }catch(e){$('patst').textContent='failed';}
 }
 $('patsel').addEventListener('change',setPat);
-loadMsg();loadPat();tick();setInterval(tick,1000);
+function schShow(d,fill){
+ $('schst').textContent=d.clock_set
+  ?('Clock '+d.time+' | sunset '+d.sunset+' | lights on '+d.on+' to '+d.off+' | lights are '+(d.lights?'ON':'OFF'))
+  :'Clock not set yet, so the lights stay on until the time is known.';
+ if(fill){$('schmode').value=d.mode;$('schoff').value=d.offset;$('schtime').value=d.off_at;}
+}
+async function schLoad(fill){
+ try{schShow(await(await fetch('/schedule',{cache:'no-store'})).json(),fill);}catch(e){}
+}
+async function schSet(){
+ $('schmsg').textContent='sending...';
+ try{
+  const body='mode='+encodeURIComponent($('schmode').value)+'&offset='+encodeURIComponent($('schoff').value)+'&off='+encodeURIComponent($('schtime').value);
+  const r=await fetch('/schedule',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body});
+  if(r.ok){schShow(await r.json(),true);$('schmsg').textContent='applied';}else{$('schmsg').textContent='failed: '+(await r.text());}
+ }catch(e){$('schmsg').textContent='failed';}
+}
+$('schset').addEventListener('click',schSet);
+loadMsg();loadPat();schLoad(true);setInterval(()=>schLoad(false),5000);tick();setInterval(tick,1000);
 </script></body></html>)rawliteral";
 
 void handleRoot()
@@ -876,6 +1054,109 @@ void handlePatternPost()
     server.send(200, "text/plain", patternModeText());
 }
 
+// "HH:MM" in local time for an epoch time
+String hhmm(time_t t)
+{
+    struct tm l;
+    localtime_r(&t, &l);
+    char b[8];
+    snprintf(b, sizeof(b), "%02d:%02d", l.tm_hour, l.tm_min);
+    return String(b);
+}
+
+// The schedule state as JSON, for GET /schedule and the reply to POST /schedule
+String scheduleJson()
+{
+    const char* modeName = (schedMode == SCHED_MODE_ON) ? "on" : (schedMode == SCHED_MODE_OFF) ? "off" : "schedule";
+    const bool set = clockIsSet();
+    String nowS = "--:--", sunS = "--:--", onS = "--:--", offS = "--:--";
+    if (set)
+    {
+        const time_t now = time(nullptr);
+        const time_t today = now - (now % 86400);
+        nowS = hhmm(now);
+        // Today's sunset
+        struct tm g;
+        gmtime_r(&today, &g);
+        sunS = hhmm(today + (time_t)(sunsetUtcMinutes(g.tm_yday + 1, SITE_LATITUDE, SITE_LONGITUDE) * 60.0));
+        // The window that is open now, or else the next one to open
+        for (int d = -1; d <= 1; d++)
+        {
+            time_t onT, offT;
+            scheduleWindow(today + (time_t)d * 86400, onT, offT);
+            if (offT > now) { onS = hhmm(onT); offS = hhmm(offT); break; }
+        }
+    }
+    char offAt[8];
+    snprintf(offAt, sizeof(offAt), "%02d:%02d", schedOffMin / 60, schedOffMin % 60);
+    char buf[300];
+    snprintf(buf, sizeof(buf),
+        "{\"mode\":\"%s\",\"clock_set\":%s,\"time\":\"%s\",\"sunset\":\"%s\",\"on\":\"%s\",\"off\":\"%s\","
+        "\"lights\":%s,\"offset\":%d,\"off_at\":\"%s\"}",
+        modeName, set ? "true" : "false", nowS.c_str(), sunS.c_str(), onS.c_str(), offS.c_str(),
+        lightsOn ? "true" : "false", schedOnOffsetMin, offAt);
+    return String(buf);
+}
+
+void handleScheduleGet()
+{
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json", scheduleJson());
+}
+
+// POST /schedule with any of the form fields:
+//   mode   = schedule | on | off
+//   offset = minutes after sunset to turn on, -300..300 (negative = before)
+//   off    = HH:MM local time to turn off
+// Everything is checked first; if anything is invalid nothing changes.
+void handleSchedulePost()
+{
+    int newMode = schedMode, newOffset = schedOnOffsetMin, newOffMin = schedOffMin;
+    bool any = false;
+
+    if (server.hasArg("mode"))
+    {
+        String m = server.arg("mode"); m.trim();
+        if      (m == "schedule") newMode = SCHED_MODE_SCHEDULE;
+        else if (m == "on")       newMode = SCHED_MODE_ON;
+        else if (m == "off")      newMode = SCHED_MODE_OFF;
+        else { server.send(400, "text/plain", "mode must be schedule, on or off"); return; }
+        any = true;
+    }
+    if (server.hasArg("offset"))
+    {
+        String s = server.arg("offset"); s.trim();
+        bool ok = (s.length() > 0 && s.length() <= 4);
+        for (unsigned i = 0; ok && i < s.length(); i++)
+            if (!(isdigit(s[i]) || (i == 0 && s[i] == '-' && s.length() > 1))) ok = false;
+        if (ok)
+        {
+            newOffset = s.toInt();
+            if (newOffset < -300 || newOffset > 300) ok = false;
+        }
+        if (!ok) { server.send(400, "text/plain", "offset must be a whole number from -300 to 300"); return; }
+        any = true;
+    }
+    if (server.hasArg("off"))
+    {
+        String s = server.arg("off"); s.trim();
+        bool ok = (s.length() == 5 && s[2] == ':' && isdigit(s[0]) && isdigit(s[1]) && isdigit(s[3]) && isdigit(s[4]));
+        int hh = 0, mm = 0;
+        if (ok) { hh = s.substring(0, 2).toInt(); mm = s.substring(3, 5).toInt(); ok = (hh < 24 && mm < 60); }
+        if (!ok) { server.send(400, "text/plain", "off must be a time like 01:00"); return; }
+        newOffMin = hh * 60 + mm;
+        any = true;
+    }
+    if (!any) { server.send(400, "text/plain", "send mode, offset and/or off"); return; }
+
+    schedMode = newMode;
+    schedOnOffsetMin = newOffset;
+    schedOffMin = newOffMin;
+    updateSchedule(true);  // apply at once, so the reply shows the new state
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json", scheduleJson());
+}
+
 void startWebServer()
 {
     server.on("/", HTTP_GET, handleRoot);
@@ -885,6 +1166,8 @@ void startWebServer()
     server.on("/message", HTTP_POST, handleMessagePost);
     server.on("/pattern", HTTP_GET, handlePatternGet);
     server.on("/pattern", HTTP_POST, handlePatternPost);
+    server.on("/schedule", HTTP_GET, handleScheduleGet);
+    server.on("/schedule", HTTP_POST, handleSchedulePost);
     server.begin();
     MDNS.addService("http", "tcp", 80);  // advertise alongside the OTA service
 }
@@ -904,6 +1187,7 @@ void serviceWiFi()
     {
         ArduinoOTA.begin();
         startWebServer();
+        configTime(SCHED_TZ, "pool.ntp.org", "time.google.com");  // NTP; keeps itself in sync from here
         otaStarted = true;
     }
     if (up != wifiWasUp)
@@ -957,19 +1241,24 @@ void loop()
 
     setstripbright(); // set brightness with pot (rate-limited)
 
-    // While the button is held, give the matrix text a random colour.
-    // Stick.Wheel() returns 24-bit RGB but the matrix text colour is 16-bit
-    // RGB565, so convert (the original passed the 24-bit value straight in,
-    // which truncated it to meaningless colours).
-    if (digitalRead(D0) == LOW) // Button #1 pressed
-    {
-        uint32_t c = Stick.Wheel(random(255));
-        matrix.setTextColor(matrix.Color(Stick.Red(c), Stick.Green(c), Stick.Blue(c)));
-    }
+    updateSchedule();  // blank or restart the lights according to the schedule
 
-    // Update the strip chain and the matrix
-    Stick.Update();
-    MatrixUpdate(150);
+    if (lightsOn)
+    {
+        // While the button is held, give the matrix text a random colour.
+        // Stick.Wheel() returns 24-bit RGB but the matrix text colour is 16-bit
+        // RGB565, so convert (the original passed the 24-bit value straight in,
+        // which truncated it to meaningless colours).
+        if (digitalRead(D0) == LOW) // Button #1 pressed
+        {
+            uint32_t c = Stick.Wheel(random(255));
+            matrix.setTextColor(matrix.Color(Stick.Red(c), Stick.Green(c), Stick.Blue(c)));
+        }
+
+        // Update the strip chain and the matrix
+        Stick.Update();
+        MatrixUpdate(150);
+    }
 
     logPower();
 }
