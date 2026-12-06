@@ -1,0 +1,67 @@
+# Circuit
+
+> **Status: drafted from the construction photos and the firmware.** The veroboard was hand-wired and no schematic was kept. Each statement below is tagged:
+>
+> - **[code]**: required by the firmware, so certain.
+> - **[photo]**: seen in the construction photos.
+> - **[tbc]**: inferred, to be confirmed against the physical board (continuity-test it before relying on it).
+
+## Block diagram
+
+```mermaid
+flowchart LR
+    PSU["5 V 3 A supply"] --> TERM["2-way screw terminal"]
+    TERM --> RAIL["5 V / GND rails<br/>(electrolytic + ceramic caps, protection diode(s))"]
+    RAIL -->|"2-pin JST (red)"| LEDPWR["LED power: matrix, strip, string"]
+    RAIL --> USBA["USB-A breakout socket"]
+    USBA -->|"15 cm micro-USB lead"| D1["D1 Mini (ESP8266)"]
+    D1 -- "D3 (GPIO0) via series resistor [tbc]" --> MAT["8x32 matrix DIN"]
+    D1 -- "D4 (GPIO2) via series resistor [tbc]" --> STR["Strip DIN: 60 px then 50 px"]
+    POT["Trimmer pot"] -- "wiper" --> D1A["A0"]
+    BTN["Push button"] -- "to GND, active low" --> D0["D0 (GPIO16)"]
+    SW["Slide switch [function tbc]"] -.-> RAIL
+```
+
+## Signals required by the firmware **[code]**
+
+| Function | D1 Mini pin | Details |
+|---|---|---|
+| Matrix data | `D3` / GPIO0 | 32 × 8 matrix, first pixel top-left, wired in columns, zigzag (`NEO_MATRIX_TOP + LEFT + COLUMNS + ZIGZAG`), GRB, 800 kHz |
+| Strip data | `D4` / GPIO2 | 110 pixels chained, GRB, 800 kHz |
+| Brightness | `A0` | 0–1023 mapped to brightness 0–255. Brightness 0 turns everything off. |
+| Button | `D0` / GPIO16 | `digitalRead == LOW` means pressed |
+| Common | `G` (GND) | All LED grounds joined to the D1 Mini GND |
+
+## What the photos show **[photo]**
+
+Board: [top view](images/02-veroboard-populated-top.jpg), [D1 Mini removed](images/04-veroboard-d1mini-removed.jpg), [detail](images/05-veroboard-detail.jpg), [current](images/13-board-current-2026.jpg).
+
+- Two 8-pin female socket strips for the D1 Mini.
+- A **2-way blue screw terminal** at the bottom edge with a blue lead going off the board (5 V in).
+- A **tactile push button** next to the terminal.
+- A **blue trimmer potentiometer** and a **radial electrolytic capacitor** (value not legible in the photos) at the left edge.
+- A **yellow ceramic capacitor** and a second small **red/brown ceramic disc capacitor** (value not legible).
+- A **slide switch** (small, SPDT-style) with a white wire.
+- **Two blue axial resistors**, each with black sleeving over one lead, near the connector end, and at least one **small black axial diode** near the connector cluster. The black round heads at the board corners are standoff screws, not components.
+- A cluster of **black 3-pin connectors** at the top-left of the board with red, green, yellow, orange, brown and blue wires heading off to the LED products.
+- The **USB-A breakout board** sits off the right-hand edge; its **VBUS and GND** pins are wired to the board ([bare plate photo](images/07-base-plate-standoffs-usb-breakout.jpg)) so that a short micro-USB lead can power (and program) the D1 Mini from the board's 5 V rail.
+
+## Open questions **[tbc]**
+
+Please fill these in from the physical board, then delete this list.
+
+1. **Slide switch**: is it a power on/off switch, a switch that isolates the USB 5 V from the board rail during programming, or something else?
+2. **Resistors**: values and what they are in series with. Likely candidates are 330–470 Ω in the matrix and strip data lines, but a pull-up on `D0` is also possible (GPIO16 has no internal pull-up, so something external must pull it high).
+3. **Diodes**: which of them are reverse-polarity protection on the 5 V input, and which (if any) isolate USB from the board rail.
+4. **Capacitors**: electrolytic value and voltage (typical 470–1000 µF / 10 V), and what the ceramic discs decouple.
+5. **Trimmer value** (the marking is hard to read; 10 kΩ is typical) and what it is wired between (3V3 and GND?) so that the wiper stays within the 0–3.3 V `A0` range.
+6. **Wire colours** for each connector (data / 5 V / GND) per LED product.
+7. **Is the 5 V from the screw terminal the only supply?** Both the USB-A breakout and the LED power leads appear to hang off the same 5 V rail.
+
+When these are known, this page should gain a proper schematic (KiCad or an SVG export) and a veroboard layout drawing.
+
+## Safety notes
+
+- 5 V at several amps: use a fuse (or a supply with short-circuit protection) and heat-shrink exposed joints.
+- Never power the LEDs through the D1 Mini USB port. Use the supply rail.
+- Always connect GND before the data line when hot-plugging a pixel strip.

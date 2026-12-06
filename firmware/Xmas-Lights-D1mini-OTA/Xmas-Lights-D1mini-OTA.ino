@@ -1,0 +1,560 @@
+// Neopixel_multitask + xmas sign (Neomatrix) + OTA update
+// Created by zuvuyan, 7/12/20
+// From https://learn.adafruit.com/multi-tasking-the-arduino-part-3/put-it-all-together-dot-dot-dot
+// with code from @Adafruit_NeoMatrix\matrixtest and @D1mini\ArduinoOTA\OTALeds
+// Modified for veroboard config D3/D4
+// Moved WiFi credentials to secrets.h 6/12/26 (see secrets.example.h)
+
+#include <ESP8266WiFi.h>
+#include <ESP8266mDNS.h>
+#include <WiFiUdp.h>
+#include <ArduinoOTA.h>
+
+// WiFi credentials live in secrets.h, which is git-ignored.
+// Copy secrets.example.h to secrets.h and fill in your own values.
+#include "secrets.h"
+
+const char* ssid     = STASSID;
+const char* password = STAPSK;
+
+#include <Adafruit_NeoPixel.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_NeoMatrix.h>
+
+// Active Neopixel pins
+#define MATRIX_PIN D3
+#define STRIP_PIN D4
+#define STRIP_LENGTH 110  // 60 plus 50
+
+
+// MATRIX DECLARATION:
+// Parameter 1 = width of NeoPixel matrix
+// Parameter 2 = height of matrix
+// Parameter 3 = pin number (most are valid)
+// Parameter 4 = matrix layout flags, add together as needed:
+//   NEO_MATRIX_TOP, NEO_MATRIX_BOTTOM, NEO_MATRIX_LEFT, NEO_MATRIX_RIGHT:
+//     Position of the FIRST LED in the matrix; pick two, e.g.
+//     NEO_MATRIX_TOP + NEO_MATRIX_LEFT for the top-left corner.
+//   NEO_MATRIX_ROWS, NEO_MATRIX_COLUMNS: LEDs are arranged in horizontal
+//     rows or in vertical columns, respectively; pick one or the other.
+//   NEO_MATRIX_PROGRESSIVE, NEO_MATRIX_ZIGZAG: all rows/columns proceed
+//     in the same order, or alternate lines reverse direction; pick one.
+//   See example below for these values in action.
+// Parameter 5 = pixel type flags, add together as needed:
+//   NEO_KHZ800  800 KHz bitstream (most NeoPixel products w/WS2812 LEDs)
+//   NEO_KHZ400  400 KHz (classic 'v1' (not v2) FLORA pixels, WS2811 drivers)
+//   NEO_GRB     Pixels are wired for GRB bitstream (most NeoPixel products)
+//   NEO_GRBW    Pixels are wired for GRBW bitstream (RGB+W NeoPixel products)
+//   NEO_RGB     Pixels are wired for RGB bitstream (v1 FLORA pixels, not v2)
+
+// Example for NeoPixel Shield.  In this application we'd like to use it
+// as a 5x8 tall matrix, with the USB port positioned at the top of the
+// Arduino.  When held that way, the first pixel is at the top right, and
+// lines are arranged in columns, progressive order.  The shield uses
+// 800 KHz (v2) pixels that expect GRB color data.
+Adafruit_NeoMatrix matrix = Adafruit_NeoMatrix(32, 8, MATRIX_PIN,
+  NEO_MATRIX_TOP     + NEO_MATRIX_LEFT +
+  NEO_MATRIX_COLUMNS + NEO_MATRIX_ZIGZAG,
+  NEO_GRB            + NEO_KHZ800);
+
+const uint16_t colors[] = {
+  matrix.Color(255, 0, 0), matrix.Color(0, 255, 0), matrix.Color(0, 0, 255), matrix.Color(255, 255, 255), matrix.Color(0, 0, 0) };
+  
+// reading A0 for brightness
+const int analogInPin = A0;  // ESP8266 Analog Pin ADC0 = A0
+int sensorValue = 0;  // value read from the pot
+  
+///////////////////////////////////////////////////////////////////////////
+
+// Pattern types supported:
+enum  pattern { NONE, RAINBOW_CYCLE, THEATER_CHASE, COLOR_WIPE, SCANNER, FADE };
+// Patern directions supported:
+enum  direction { FORWARD, REVERSE };
+
+int patternindex = 0;  // Holds current pattern number (for cycling in callback)
+
+// NeoPattern Class - derived from the Adafruit_NeoPixel class
+class NeoPatterns : public Adafruit_NeoPixel
+{
+    public:
+
+    // Member Variables:  
+    pattern  ActivePattern;  // which pattern is running
+    direction Direction;     // direction to run the pattern
+    
+    unsigned long Interval;   // milliseconds between updates
+    unsigned long lastUpdate; // last update of position
+    
+    uint32_t Color1, Color2;  // What colors are in use
+    uint16_t TotalSteps;  // total number of steps in the pattern
+    uint16_t Index;  // current step within the pattern
+    
+    void (*OnComplete)();  // Callback on completion of pattern
+    
+    // Constructor - calls base-class constructor to initialize strip
+    NeoPatterns(uint16_t pixels, uint8_t pin, uint8_t type, void (*callback)())
+    :Adafruit_NeoPixel(pixels, pin, type)
+    {
+        OnComplete = callback;
+    }
+    
+    // Update the pattern
+    void Update()
+    {
+        if((millis() - lastUpdate) > Interval) // time to update
+        {
+            lastUpdate = millis();
+            switch(ActivePattern)
+            {
+                case RAINBOW_CYCLE:
+                    RainbowCycleUpdate();
+                    break;
+                case THEATER_CHASE:
+                    TheaterChaseUpdate();
+                    break;
+                case COLOR_WIPE:
+                    ColorWipeUpdate();
+                    break;
+                case SCANNER:
+                    ScannerUpdate();
+                    break;
+                case FADE:
+                    FadeUpdate();
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+  
+    // Increment the Index and reset at the end
+    void Increment()
+    {
+        if (Direction == FORWARD)
+        {
+           Index++;
+           if (Index >= TotalSteps)
+            {
+                Index = 0;
+                if (OnComplete != NULL)
+                {
+                    OnComplete(); // call the completion callback
+                }
+            }
+        }
+        else // Direction == REVERSE
+        {
+            --Index;
+            if (Index <= 0)
+            {
+                Index = TotalSteps-1;
+                if (OnComplete != NULL)
+                {
+                    OnComplete(); // call the comlpetion callback
+                }
+            }
+        }
+    }
+    
+    // Reverse pattern direction
+    void Reverse()
+    {
+        if (Direction == FORWARD)
+        {
+            Direction = REVERSE;
+            Index = TotalSteps-1;
+        }
+        else
+        {
+            Direction = FORWARD;
+            Index = 0;
+        }
+    }
+    
+    // Initialize for a RainbowCycle
+    void RainbowCycle(uint8_t interval, direction dir = FORWARD)
+    {
+        ActivePattern = RAINBOW_CYCLE;
+        Interval = interval;
+        TotalSteps = 255;
+        Index = 0;
+        Direction = dir;
+    }
+    
+    // Update the Rainbow Cycle Pattern
+    void RainbowCycleUpdate()
+    {
+        for(int i=0; i< numPixels(); i++)
+        {
+            setPixelColor(i, Wheel(((i * 256 / numPixels()) + Index) & 255));
+        }
+        show();
+        Increment();
+    }
+
+    // Initialize for a Theater Chase
+    void TheaterChase(uint32_t color1, uint32_t color2, uint8_t interval, direction dir = FORWARD)
+    {
+        ActivePattern = THEATER_CHASE;
+        Interval = interval;
+        TotalSteps = numPixels();
+        Color1 = color1;
+        Color2 = color2;
+        Index = 0;
+        Direction = dir;
+   }
+    
+    // Update the Theater Chase Pattern
+    void TheaterChaseUpdate()
+    {
+        for(int i=0; i< numPixels(); i++)
+        {
+            if ((i + Index) % 3 == 0)
+            {
+                setPixelColor(i, Color1);
+            }
+            else
+            {
+                setPixelColor(i, Color2);
+            }
+        }
+        show();
+        Increment();
+    }
+
+    // Initialize for a ColorWipe
+    void ColorWipe(uint32_t color, uint8_t interval, direction dir = FORWARD)
+    {
+        ActivePattern = COLOR_WIPE;
+        Interval = interval;
+        TotalSteps = numPixels();
+        Color1 = color;
+        Index = 0;
+        Direction = dir;
+    }
+    
+    // Update the Color Wipe Pattern
+    void ColorWipeUpdate()
+    {
+        setPixelColor(Index, Color1);
+        show();
+        Increment();
+    }
+    
+    // Initialize for a SCANNNER
+    void Scanner(uint32_t color1, uint8_t interval)
+    {
+        ActivePattern = SCANNER;
+        Interval = interval;
+        TotalSteps = (numPixels() - 1) * 2;
+        Color1 = color1;
+        Index = 0;
+    }
+
+    // Update the Scanner Pattern
+    void ScannerUpdate()
+    { 
+        for (int i = 0; i < numPixels(); i++)
+        {
+            if (i == Index)  // Scan Pixel to the right
+            {
+                 setPixelColor(i, Color1);
+            }
+            else if (i == TotalSteps - Index) // Scan Pixel to the left
+            {
+                 setPixelColor(i, Color1);
+            }
+            else // Fading tail
+            {
+                 setPixelColor(i, DimColor(getPixelColor(i)));
+            }
+        }
+        show();
+        Increment();
+    }
+    
+    // Initialize for a Fade
+    void Fade(uint32_t color1, uint32_t color2, uint16_t steps, uint8_t interval, direction dir = FORWARD)
+    {
+        ActivePattern = FADE;
+        Interval = interval;
+        TotalSteps = steps;
+        Color1 = color1;
+        Color2 = color2;
+        Index = 0;
+        Direction = dir;
+    }
+    
+    // Update the Fade Pattern
+    void FadeUpdate()
+    {
+        // Calculate linear interpolation between Color1 and Color2
+        // Optimise order of operations to minimize truncation error
+        uint8_t red = ((Red(Color1) * (TotalSteps - Index)) + (Red(Color2) * Index)) / TotalSteps;
+        uint8_t green = ((Green(Color1) * (TotalSteps - Index)) + (Green(Color2) * Index)) / TotalSteps;
+        uint8_t blue = ((Blue(Color1) * (TotalSteps - Index)) + (Blue(Color2) * Index)) / TotalSteps;
+        
+        ColorSet(Color(red, green, blue));
+        show();
+        Increment();
+    }
+   
+    // Calculate 50% dimmed version of a color (used by ScannerUpdate)
+    uint32_t DimColor(uint32_t color)
+    {
+        // Shift R, G and B components one bit to the right
+        uint32_t dimColor = Color(Red(color) >> 1, Green(color) >> 1, Blue(color) >> 1);
+        return dimColor;
+    }
+
+    // Set all pixels to a color (synchronously)
+    void ColorSet(uint32_t color)
+    {
+        for (int i = 0; i < numPixels(); i++)
+        {
+            setPixelColor(i, color);
+        }
+        show();
+    }
+
+    // Returns the Red component of a 32-bit color
+    uint8_t Red(uint32_t color)
+    {
+        return (color >> 16) & 0xFF;
+    }
+
+    // Returns the Green component of a 32-bit color
+    uint8_t Green(uint32_t color)
+    {
+        return (color >> 8) & 0xFF;
+    }
+
+    // Returns the Blue component of a 32-bit color
+    uint8_t Blue(uint32_t color)
+    {
+        return color & 0xFF;
+    }
+    
+    // Input a value 0 to 255 to get a color value.
+    // The colours are a transition r - g - b - back to r.
+    uint32_t Wheel(byte WheelPos)
+    {
+        WheelPos = 255 - WheelPos;
+        if(WheelPos < 85)
+        {
+            return Color(255 - WheelPos * 3, 0, WheelPos * 3);
+        }
+        else if(WheelPos < 170)
+        {
+            WheelPos -= 85;
+            return Color(0, WheelPos * 3, 255 - WheelPos * 3);
+        }
+        else
+        {
+            WheelPos -= 170;
+            return Color(WheelPos * 3, 255 - WheelPos * 3, 0);
+        }
+    }
+};
+
+/////////////////////  END CLASS /////////////////////////
+
+void StickComplete();
+
+// Define a NeoPattern for the stick
+//  as well as some completion routines
+
+NeoPatterns Stick(STRIP_LENGTH, STRIP_PIN, NEO_GRB + NEO_KHZ800, &StickComplete);
+
+// Initialize everything and prepare to start
+void setup()
+{
+   
+  ///////////////////////// Setup OTA here //////////////////////////////////
+  //pinMode(D4, OUTPUT); 
+  Serial.begin(115200);
+  delay(1000); //wait for port
+  Serial.println("Booting");
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(ssid, password);
+  while (WiFi.waitForConnectResult() != WL_CONNECTED) {
+    Serial.println("Connection Failed! Rebooting...");
+    delay(5000);
+    ESP.restart();
+  }
+
+  // Port defaults to 8266
+  ArduinoOTA.setPort(8266);
+
+  // Hostname defaults to esp8266-[ChipID]
+  ArduinoOTA.setHostname("xmas8266");
+
+  // No authentication by default
+  //ArduinoOTA.setPassword((const char *)"123");
+
+  ArduinoOTA.onStart([]() {
+    Serial.println("Start");
+  });
+  ArduinoOTA.onEnd([]() {
+    Serial.println("\nEnd");
+  });
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    Serial.printf("Progress: %u%%\r", (progress / (total / 100)));
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    Serial.printf("Error[%u]: ", error);
+    if (error == OTA_AUTH_ERROR) Serial.println("Auth Failed");
+    else if (error == OTA_BEGIN_ERROR) Serial.println("Begin Failed");
+    else if (error == OTA_CONNECT_ERROR) Serial.println("Connect Failed");
+    else if (error == OTA_RECEIVE_ERROR) Serial.println("Receive Failed");
+    else if (error == OTA_END_ERROR) Serial.println("End Failed");
+  });
+  ArduinoOTA.begin();
+  Serial.println("Ready");
+  Serial.print("IP address: ");
+  Serial.println(WiFi.localIP());
+
+  //// END OTA Setup ///////////////////
+
+  // Setup a control button
+  pinMode(D0, INPUT_PULLUP);
+    
+  //////////////// Initialize all the pixelStrips ///////////////////////
+	
+  Stick.begin();
+	
+	matrix.begin();
+    matrix.setTextWrap(false);
+    matrix.setBrightness(50);
+    matrix.setTextColor(colors[0]);
+    matrix.fillScreen(0);
+    matrix.show();
+	  
+    // Kick off a pattern
+    //Ring1.TheaterChase(Ring1.Color(255,255,0), Ring1.Color(0,0,50), 100);
+    //Ring2.RainbowCycle(3);
+    //Ring2.Color1 = Ring1.Color1;
+  	Stick.setBrightness(50); // Set BRIGHTNESS to about 1/5 (max = 255)
+    Stick.Scanner(255, 55);
+}
+
+//Declarations for matrix
+int x    = matrix.width();
+int pass = 0;
+uint32_t color = 255; 
+unsigned long mlastUpdate = millis(); // last update of matrix position
+
+// Update the matrix function
+    void MatrixUpdate(unsigned long mInterval)
+    {
+        if((millis() - mlastUpdate) > mInterval) // time to update, milliseconds between updates
+        {
+            mlastUpdate = millis();
+            
+            //Update the message
+            matrix.fillScreen(0);
+            matrix.setCursor(x, 0);
+            matrix.print(F("Merry Xmas!    "));
+            // matrix.print(F("Happy New Year!        "));
+    
+            if(--x < -36) {   //was 36 & 64 for new year
+               x = matrix.width();
+
+               //SWITCH COLORS
+               if(++pass >= 4) pass = 0; 
+               //if (pass == 4) matrix.setTextColor(Stick.Wheel(random(255)));
+               // else 
+                matrix.setTextColor(colors[pass]);
+            }
+  
+        // UPDATE THE NEOPIXEL MATRIX
+        matrix.show();    
+            
+        }
+    }
+            
+
+// Main loop ///////////////////////////////////////////////////////////////////
+void loop()
+{
+    ArduinoOTA.handle();
+    
+    setstripbright(); //set brightness with pot  
+    
+    // Switch patterns on a button press:
+    if (digitalRead(D0) == LOW) // Button #1 pressed
+    {
+        // Set stick to all red
+        //Stick.ColorSet(Stick.Color(255, 0, 0));
+        
+        //Stick.ColorSet(Stick.Wheel(random(255)));
+        matrix.setTextColor(Stick.Wheel(random(255)));
+        //x = matrix.width();  //Reset txt position
+
+        // And update the stick
+        Stick.Update();
+
+        // Update the Matrix
+        MatrixUpdate(150); 
+        
+    }
+    else // Back to normal operation
+    {
+        // Restore all pattern parameters to normal values
+        // NULL
+ 
+        // And update the stick
+        Stick.Update();
+
+        // Update the Matrix
+        MatrixUpdate(150); 
+		
+		
+    }  // END ELSE  
+}
+//////////////////////////  END LOOP  //////////////////////
+
+// Set LED strip/matrix brightness function
+void setstripbright() {  
+  // Set strip brightness
+  sensorValue = analogRead(analogInPin);
+  Stick.setBrightness(map(sensorValue, 0, 1023, 0, 255));
+  matrix.setBrightness(map(sensorValue, 0, 1023, 0, 255));
+ 
+}
+
+//------------------------------------------------------------
+//Completion Routines - get called on completion of a pattern
+//------------------------------------------------------------
+
+
+// Stick Completion Callback
+void StickComplete()
+{
+    // patternindex - change to next pattern
+    if (patternindex > FADE) patternindex = 0; // loop around to 1st sequence
+    switch(++patternindex)
+    {
+        case RAINBOW_CYCLE:
+            Stick.RainbowCycle(100, FORWARD);
+            break;
+        case THEATER_CHASE:
+            Stick.TheaterChase(Stick.Wheel(random(255)), Stick.Wheel(random(255)), 100, FORWARD);
+            break;
+        case COLOR_WIPE:
+            Stick.ColorWipe(Stick.Wheel(random(255)), 100, FORWARD);
+            break;
+        case SCANNER:
+             Stick.Scanner(Stick.Wheel(random(255)), 55);
+            break;
+        case FADE:
+            Stick.Fade(Stick.Wheel(random(255)), Stick.Wheel(random(255)), 32, 200, FORWARD);
+            break;
+        default:
+            break;
+    }
+
+  
+    // Random color change for next scan
+    // Stick.Color1 = Stick.Wheel(random(255));
+}

@@ -1,0 +1,62 @@
+# Xmas-Lights-D1mini-OTA
+
+A window-sized Christmas sign built around a **Wemos/AZ-Delivery D1 Mini (ESP8266)**. A 32 × 8 NeoPixel matrix scrolls a seasonal message, a 60-pixel strip frames the matrix, and a further 50-pixel string lights the window around it. The firmware is updated **over the air** (ArduinoOTA), so once the sign is hung in the window it never needs to be unplugged to change the code.
+
+![The finished sign in the window](docs/images/12-sign-in-window.jpg)
+
+| | |
+|---|---|
+| ![Sign lit, green](docs/images/10-sign-lit-green.jpg) | ![Sign lit, rainbow](docs/images/11-sign-lit-rainbow.jpg) |
+
+Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the window](docs/media/demo-in-window.mp4)
+
+## What it does
+
+- Scrolls **"Merry Xmas!"** across the 8 × 32 matrix, changing the text colour (red, green, blue, white) on each pass.
+- Runs five animated patterns on the 110-pixel strip chain (rainbow cycle, theatre chase, colour wipe, scanner, fade) and moves on to the next when each finishes. Colours are picked at random.
+- A **trimmer potentiometer** sets overall brightness.
+- A **push button** randomises the matrix text colour while held.
+- **Wireless firmware updates** via ArduinoOTA (hostname `xmas8266`, port 8266).
+- Both the matrix and the strip are driven without blocking, using the Adafruit "multitasking" pattern (`millis()`-based updates, no `delay()` in the main loop).
+
+## Hardware at a glance
+
+| Part | Connection |
+|---|---|
+| D1 Mini (ESP8266) | on a custom veroboard, in socket headers |
+| 8 × 32 WS2812B matrix (256 px) | data on `D3` |
+| 60 px WS2812E strip + 50 px string (110 px chained) | data on `D4` |
+| Brightness trimmer pot | wiper to `A0` |
+| Push button | `D0` to GND |
+| Power | 5 V, 3 A supply to a screw terminal on the board |
+
+Full parts list, pin map and power notes: **[docs/hardware.md](docs/hardware.md)**.
+Wiring (drafted from photos, with open questions marked): **[docs/circuit.md](docs/circuit.md)**.
+
+## Build it
+
+1. Build the board and sign — see **[docs/build-log.md](docs/build-log.md)** for the construction photos.
+2. Create your WiFi credentials file:
+   ```
+   cd firmware/Xmas-Lights-D1mini-OTA
+   copy secrets.example.h secrets.h      (Windows)   |   cp secrets.example.h secrets.h   (macOS/Linux)
+   ```
+   then edit `secrets.h`. This file is git-ignored.
+3. Compile and flash — see **[docs/build-and-flash.md](docs/build-and-flash.md)**.
+
+## Repository layout
+
+```
+firmware/Xmas-Lights-D1mini-OTA/   Arduino sketch (+ secrets.example.h)
+docs/                              hardware, circuit, build log, flashing guide, references
+docs/images/                       resized construction and result photos
+docs/media/                        compressed demo videos
+```
+
+## Status
+
+The firmware as published here behaves exactly as the original working build, except that WiFi credentials have moved to `secrets.h`. Known issues and planned features are listed in [docs/roadmap.md](docs/roadmap.md).
+
+## Credits and licence
+
+Code derives from Adafruit's [Multi-tasking the Arduino, Part 3](https://learn.adafruit.com/multi-tasking-the-arduino-part-3/put-it-all-together-dot-dot-dot), the Adafruit NeoMatrix examples and the ESP8266 ArduinoOTA examples. See [NOTICE.md](NOTICE.md). Original work in this repository is released under the [MIT licence](LICENSE).

@@ -1,0 +1,84 @@
+# Build and flash
+
+## 1. Install the tools
+
+**Arduino IDE 2.x** or **arduino-cli**, plus:
+
+- ESP8266 board support. In the IDE add `http://arduino.esp8266.com/stable/package_esp8266com_index.json` to *Additional Boards Manager URLs*, then install **esp8266 by ESP8266 Community**. The project was built and compile-tested with core **2.7.4**.
+- Libraries (Library Manager):
+  - **Adafruit NeoPixel**
+  - **Adafruit GFX Library** (and its dependency **Adafruit BusIO**)
+  - **Adafruit NeoMatrix**
+
+Compile-tested with Adafruit NeoPixel 1.15.5, GFX 1.12.6, NeoMatrix 1.3.3, BusIO 1.17.4.
+
+## 2. Configure WiFi
+
+```
+cd firmware/Xmas-Lights-D1mini-OTA
+cp secrets.example.h secrets.h        # Windows: copy secrets.example.h secrets.h
+```
+
+Edit `secrets.h` and set `STASSID` and `STAPSK` to your 2.4 GHz network. `secrets.h` is git-ignored; never commit it. (The ESP8266 does not support 5 GHz.)
+
+## 3. Compile
+
+Board: **LOLIN(WEMOS) D1 R2 & mini** (`esp8266:esp8266:d1_mini`).
+
+```
+arduino-cli compile --fqbn esp8266:esp8266:d1_mini firmware/Xmas-Lights-D1mini-OTA
+```
+
+## 4. First flash over USB
+
+Connect the D1 Mini to your PC by micro-USB. On the finished sign the D1 Mini is normally fed by the short lead from the board's USB-A breakout; unplug that lead and disconnect the 5 V supply first so that two supplies are not feeding the module at once.
+
+```
+arduino-cli upload -p COM5 --fqbn esp8266:esp8266:d1_mini firmware/Xmas-Lights-D1mini-OTA
+```
+
+Replace `COM5` with your port (`arduino-cli board list`). In the IDE: select the board and port, then Upload.
+
+Open the serial monitor at **115200 baud**. You should see:
+
+```
+Booting
+Ready
+IP address: 192.168.x.x
+```
+
+If it prints "Connection Failed! Rebooting..." repeatedly, check the SSID/password in `secrets.h` and that you are on a 2.4 GHz network.
+
+## 5. Update over the air
+
+Once the sign is on your network it advertises itself as **`xmas8266`** on port **8266** (set in `setup()`).
+
+**Arduino IDE:** *Tools → Port → Network ports → xmas8266 at 192.168.x.x*, then Upload. (Your PC must be on the same network and allow mDNS/Bonjour.)
+
+**Command line**, using the `espota.py` script that ships with the ESP8266 core:
+
+```
+arduino-cli compile --fqbn esp8266:esp8266:d1_mini --output-dir build firmware/Xmas-Lights-D1mini-OTA
+python "%LOCALAPPDATA%\Arduino15\packages\esp8266\hardware\esp8266\2.7.4\tools\espota.py" -i 192.168.x.x -p 8266 -f build\Xmas-Lights-D1mini-OTA.ino.bin
+```
+
+(On macOS/Linux the core lives under `~/Library/Arduino15` or `~/.arduino15`.)
+
+> There is **no OTA password** in the current firmware. Anyone on your WiFi can flash the sign. Setting one is on the roadmap; until then, keep the sign on a trusted network.
+
+## 6. Check it's alive
+
+- The strip should start with a blue scanner, then cycle through patterns.
+- The matrix should scroll **"Merry Xmas!"**.
+- The trimmer pot should change brightness (turning it fully down switches everything off).
+- Holding the button changes the matrix text colour.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| Won't boot, or enters flash mode after power-up | `D3`/`D4` are boot-strapping pins; something is pulling them low at reset |
+| Matrix shows scrambled or mirrored text | Check the layout flags in the `Adafruit_NeoMatrix` constructor against how the matrix is oriented |
+| Random flicker or wrong colours at the start of a strip | 3.3 V data into 5 V pixels is marginal; add a level shifter and a series resistor |
+| Resets or dims when bright | Supply overloaded; turn the brightness down (see the power notes in [hardware.md](hardware.md)) |
+| OTA port doesn't appear | Different subnet/VLAN, firewall blocking UDP 5353 (mDNS), or the sign isn't on WiFi |
