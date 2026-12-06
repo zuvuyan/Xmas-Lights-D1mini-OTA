@@ -467,12 +467,10 @@ void setup()
   delay(1000); //wait for port
   Serial.println("Booting");
   WiFi.mode(WIFI_STA);
+  // Don't wait for WiFi here: the lights should run even if the network is
+  // down. OTA is started from serviceWiFi() once the connection is up
+  // (the original blocked here and rebooted every 5 s until WiFi appeared).
   WiFi.begin(ssid, password);
-  while (WiFi.waitForConnectResult() != WL_CONNECTED) {
-    Serial.println("Connection Failed! Rebooting...");
-    delay(5000);
-    ESP.restart();
-  }
 
   // Port defaults to 8266
   ArduinoOTA.setPort(8266);
@@ -480,8 +478,10 @@ void setup()
   // Hostname defaults to esp8266-[ChipID]
   ArduinoOTA.setHostname("xmas8266");
 
-  // No authentication by default
-  //ArduinoOTA.setPassword((const char *)"123");
+  // No authentication unless OTAPSK is defined in secrets.h
+#ifdef OTAPSK
+  ArduinoOTA.setPassword(OTAPSK);
+#endif
 
   ArduinoOTA.onStart([]() {
     Serial.println("Start");
@@ -500,10 +500,7 @@ void setup()
     else if (error == OTA_RECEIVE_ERROR) Serial.println("Receive Failed");
     else if (error == OTA_END_ERROR) Serial.println("End Failed");
   });
-  ArduinoOTA.begin();
-  Serial.println("Ready");
-  Serial.print("IP address: ");
-  Serial.println(WiFi.localIP());
+  // ArduinoOTA.begin() is called from serviceWiFi() once WiFi is connected.
 
   //// END OTA Setup ///////////////////
 
@@ -576,10 +573,48 @@ unsigned long mlastUpdate = millis(); // last update of matrix position
     }
             
 
+// WiFi / OTA housekeeping ///////////////////////////////////////////////////
+#define WIFI_RETRY_MS 30000  // re-issue WiFi.begin() this often while disconnected
+
+bool otaStarted = false;  // ArduinoOTA.begin() has been called
+bool wifiWasUp  = false;  // for logging connect/disconnect transitions
+
+void serviceWiFi()
+{
+    static unsigned long lastAttempt = 0;
+    const bool up = (WiFi.status() == WL_CONNECTED);
+
+    if (up && !otaStarted)
+    {
+        ArduinoOTA.begin();
+        otaStarted = true;
+    }
+    if (up != wifiWasUp)
+    {
+        wifiWasUp = up;
+        if (up)
+        {
+            Serial.println("Ready");
+            Serial.print("IP address: ");
+            Serial.println(WiFi.localIP());
+        }
+        else
+        {
+            Serial.println("WiFi connection lost, retrying");
+        }
+    }
+    if (!up && (millis() - lastAttempt) > WIFI_RETRY_MS)
+    {
+        lastAttempt = millis();
+        WiFi.begin(ssid, password);  // e.g. router was off at boot
+    }
+    if (otaStarted) ArduinoOTA.handle();
+}
+
 // Main loop ///////////////////////////////////////////////////////////////////
 void loop()
 {
-    ArduinoOTA.handle();
+    serviceWiFi();  // start OTA when WiFi is up, retry if it is down, handle OTA
 
     setstripbright(); // set brightness with pot (rate-limited)
 
