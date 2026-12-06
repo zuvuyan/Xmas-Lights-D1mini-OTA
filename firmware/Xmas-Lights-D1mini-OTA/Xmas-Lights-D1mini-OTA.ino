@@ -79,6 +79,65 @@ int32_t adcAverage16 = 0;      // exponential moving average of the ADC, x16
 uint8_t appliedBrightness = 0; // last value given to setBrightness()
   
 ///////////////////////////////////////////////////////////////////////////
+// Power limiting
+//
+// 366 pixels at full white could draw ~22 A, far more than the 5 V 3 A supply.
+// Before each show() the current is estimated from the pixel data and, if it
+// would exceed the budget, the frame is scaled down. The matrix and the strip
+// chain share one budget: each is limited to what the other is currently using.
+// Estimates are approximate (WS2812B: ~20 mA per colour channel at full, ~1 mA
+// idle per pixel); tune the constants below for your supply.
+#define SUPPLY_MA        3000  // rated supply current
+#define RESERVE_MA        250  // D1 Mini (WiFi bursts), wiring and margin
+#define LED_BUDGET_MA    (SUPPLY_MA - RESERVE_MA)
+#define MA_PER_CHANNEL     20  // full-scale current of one colour channel
+#define MA_IDLE_PER_PIXEL   1  // quiescent current of one pixel
+
+uint32_t matrixMa = 0;  // estimated current of the matrix as last shown
+uint32_t stripMa  = 0;  // estimated current of the strip chain as last shown
+
+// Estimated current for the data currently in the pixel buffer (3 bytes/pixel)
+uint32_t estimateMa(Adafruit_NeoPixel &px)
+{
+    const uint8_t *p = px.getPixels();
+    const uint16_t n = px.numPixels();
+    uint32_t sum = 0;
+    for (uint16_t i = 0; i < (uint16_t)(n * 3); i++) sum += p[i];
+    return (uint32_t)n * MA_IDLE_PER_PIXEL + (sum * MA_PER_CHANNEL + 127) / 255;
+}
+
+// Scale the buffer down if it would exceed allowedMa. Returns the resulting estimate.
+uint32_t limitCurrent(Adafruit_NeoPixel &px, uint32_t allowedMa)
+{
+    uint32_t ma = estimateMa(px);
+    const uint32_t idle = (uint32_t)px.numPixels() * MA_IDLE_PER_PIXEL;
+    if (ma > allowedMa && ma > idle)
+    {
+        const uint32_t avail = (allowedMa > idle) ? (allowedMa - idle) : 0;
+        const uint32_t scale = (avail << 8) / (ma - idle);  // 0..255, 8.8 fixed point
+        uint8_t *p = px.getPixels();
+        for (uint16_t i = 0; i < (uint16_t)(px.numPixels() * 3); i++)
+            p[i] = (uint8_t)(((uint32_t)p[i] * scale) >> 8);
+        ma = estimateMa(px);
+    }
+    return ma;
+}
+
+// What one device may use, given what the other currently uses (never below 1/4 of the budget)
+uint32_t allowanceMa(uint32_t otherMa)
+{
+    uint32_t a = (otherMa < LED_BUDGET_MA) ? (LED_BUDGET_MA - otherMa) : 0;
+    return (a > LED_BUDGET_MA / 4) ? a : LED_BUDGET_MA / 4;
+}
+
+// Limited show() for the matrix
+void showMatrix()
+{
+    matrixMa = limitCurrent(matrix, allowanceMa(stripMa));
+    matrix.show();
+}
+
+///////////////////////////////////////////////////////////////////////////
 
 // Pattern types supported:
 enum  pattern { NONE, RAINBOW_CYCLE, THEATER_CHASE, COLOR_WIPE, SCANNER, FADE };
@@ -112,6 +171,14 @@ class NeoPatterns : public Adafruit_NeoPixel
         OnComplete = callback;
     }
     
+    // Power-limited show(). Hides Adafruit_NeoPixel::show() so every pattern
+    // below is limited without changing its code.
+    void show()
+    {
+        stripMa = limitCurrent(*this, allowanceMa(matrixMa));
+        Adafruit_NeoPixel::show();
+    }
+
     // Update the pattern
     void Update()
     {
@@ -499,8 +566,8 @@ unsigned long mlastUpdate = millis(); // last update of matrix position
                 matrix.setTextColor(colors[pass]);
             }
   
-        // UPDATE THE NEOPIXEL MATRIX
-        matrix.show();    
+        // UPDATE THE NEOPIXEL MATRIX (power-limited)
+        showMatrix();
             
         }
     }
