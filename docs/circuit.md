@@ -10,7 +10,7 @@
 
 ```mermaid
 flowchart LR
-    PSU["Bench supply 10 A, set to 5 V<br/>(+ inline fuse)"] --> TERM["2-way screw terminal"]
+    PSU["Bench supply 10 A, set to 5 V<br/>(+ inline fuse, 22 SWG leads)"] --> TERM["2-way screw terminal"]
     TERM --> RAIL["5 V / GND rails<br/>(electrolytic + ceramic caps, protection diode(s))"]
     RAIL -->|"2-pin JST (red)"| LEDPWR["LED power: matrix, strip, string"]
     RAIL --> USBA["USB-A breakout socket"]

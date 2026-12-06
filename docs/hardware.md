@@ -11,7 +11,8 @@
 | 5 | USB-to-DIP adapter, USB 2.0 4-pin female (6-pack) | Used as a USB-A socket to feed power to the D1 Mini | [Amazon UK](https://www.amazon.co.uk/dp/B07MPYF2YV) |
 | 6 | StarTech 6 in (15 cm) micro-USB cable, A to Micro-B | Links the USB-A breakout to the D1 Mini | [Amazon UK](https://www.amazon.co.uk/dp/B003YKX6WM) |
 | 7 | Custom veroboard | Sockets for the D1 Mini, connectors, protection diodes, capacitors, resistors, trimmer pot, slide switch, push button, 2-way screw terminal | — |
-| 8 | DC bench power supply, variable 0–30 V, 10 A, 4-digit LED display, with leads, **set to 5 V** | Feeds the board's screw terminal. See [Power](#power) for setup and safety. | [Amazon UK](https://www.amazon.co.uk/dp/B083SC2NP1) |
+| 8 | DC bench power supply, variable 0–30 V, 10 A, 4-digit LED display, with leads, **set to 5 V** | Has an adjustable current limit and an output on/off switch. Feeds the board's screw terminal. See [Power](#power) for setup and safety. | [Amazon UK](https://www.amazon.co.uk/dp/B083SC2NP1) |
+| 8a | Supply feed leads: 22 SWG wire with banana clips at the supply end | Run from the supply's output terminals to the board's screw terminal | — |
 | 9 | Orange mounting plate with four black standoffs | The veroboard sits on the standoffs. Plate material and standoff size to be confirmed. | — |
 | 10 | White frame and silver tinsel garland | Frame holds the matrix; tinsel is wrapped over the LED strips. Frame material to be confirmed. | — |
 
@@ -46,9 +47,18 @@ This supply can output up to **30 V**, six times what the LEDs and the D1 Mini t
 2. Set the **current limit (CC)** to about **3.3–3.5 A**, just above the firmware's total (see below). A 10 A source does not protect veroboard tracks, thin wire or small connectors; it will happily overheat them. With the limit set this low, a short circuit is held to a current the tracks can survive briefly (the voltage collapses instead).
 3. Fit an **inline fuse of about 3.15 A** in the positive lead to the sign, whatever the supply does. It must be sized for the weakest part, the veroboard track, not for the supply. For extra protection of the 3 A connectors, a resettable fuse of about 2.5 A in each LED power lead is a cheap option.
 4. With the output switch **off**, connect the sign (check polarity at the screw terminal: the board's protection against a reversed supply is **to be confirmed**, see [circuit.md](circuit.md)), then switch the output **on**. Use the output switch, not the plug, to power the sign up and down; connect and disconnect only with the output off.
-5. The supply's current display now lets you **measure the real draw** and compare it with the firmware's estimate.
+5. **Check the voltage at the board under load.** The 22 SWG feed leads have about 43 mΩ per metre per conductor, so with the sign drawing current the board sees less than the supply's display shows:
 
-> **What is known about this supply:** from the product title, variable 0–30 V, 10 A, 4-digit LED display, supplied leads; from the builder, it has an adjustable **current limit** and an **output on/off switch**. The Amazon page could not be read, so over-voltage / short-circuit protection, the output connectors and the leads' terminations are **not confirmed**; check the manual. The supplied leads are probably not suited to a permanent installation; terminate them with ferrules or a proper connector for the board's screw terminal.
+   | Lead length (each way) | Drop at 2 A | Drop at 3 A |
+   |---|---|---|
+   | 0.5 m | 0.09 V | 0.13 V |
+   | 1 m | 0.17 V | 0.26 V |
+   | 2 m | 0.35 V | 0.52 V |
+
+   With the sign running at full brightness, measure across the screw terminal. If it is below about 4.8 V, **shorten or thicken the leads** rather than turning the supply up: with the load off the voltage rises again by the amount of the drop, and WS2812 pixels are typically specified to a maximum of about 5.3 V. Never go above about 5.2 V at the board.
+6. The supply's current display now lets you **measure the real draw** and compare it with the firmware's estimate.
+
+> **What is known about this supply:** from the product title, variable 0–30 V, 10 A, 4-digit LED display, supplied leads; from the builder, it has an adjustable **current limit** and an **output on/off switch**. The Amazon page could not be read, so over-voltage / short-circuit protection is **not confirmed**; check the manual. The supply end of the feed uses banana clips on 22 SWG wire (stated by the builder). Cover or sleeve exposed banana-clip metal so it can't short across the terminals, and terminate the board end with ferrules (or a proper connector) rather than bare strands in the screw terminal.
 
 ### What the sign needs
 
@@ -75,6 +85,7 @@ With this supply it is the **wiring** that limits, not the supply:
 | Part | Rating | Used for |
 |---|---|---|
 | LED leads | 22 AWG (stated by the builder) | Comfortable at 2.5 A. |
+| Supply feed leads | 22 SWG (0.71 mm, about 0.40 mm², slightly thicker than 22 AWG), banana clips at the supply end (stated by the builder) | Comfortable at 3 A; the voltage drop is the issue, see below. |
 | LED connectors | JST-SM, **3 A per contact** (stated by the builder) | The 5 V and GND contacts each carry the device's whole current, so each device is held to **2.5 A** (about 80 % of the rating). If the 50-pixel string is powered through the 60-pixel strip's connector, the whole 110-pixel chain is held to that 2.5 A. |
 | **Veroboard copper tracks** carrying 5 V and GND (stated by the builder) | about **2.5–3 A** for one unreinforced track (estimate, see below) | **The weakest link.** `WIRING_MA` is **3 A for the whole board**, including the D1 Mini (`RESERVE_MA`, 250 mA), leaving **2.75 A for the LEDs**. |
 | Screw terminal, red 2-pin connectors | not checked | Typical blue 2-way terminals are rated well above 3 A. The red connectors' type is unconfirmed. |
