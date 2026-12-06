@@ -95,16 +95,22 @@ uint8_t appliedBrightness = 0; // last value given to setBrightness()
 //     powered through a JST-SM connector rated 3 A per contact, with 22 AWG
 //     leads. The 5 V and GND contacts each carry the device's whole current,
 //     so each device is held to 2.5 A (about 80% of the connector rating).
-//  2. LED_BUDGET_MA: the combined matrix + strip load is held to the lower of
-//     what the supply can deliver and WIRING_MA, the shared feed (screw
-//     terminal, board 5 V/GND rails, red 2-pin connectors). WIRING_MA is a
-//     cautious ASSUMPTION; those parts have not been checked. Raise it only
-//     after verifying them, and set the supply's own current limit (CC) to match.
+//  2. LED_BUDGET_MA: the combined matrix + strip load is held to what the
+//     shared 5 V feed can carry, less RESERVE_MA for the D1 Mini. The feed
+//     runs along plain VEROBOARD COPPER TRACKS. A single track of 35 um copper
+//     (about 1.0-1.2 mm wide between the holes) carries roughly 2.5-3 A for a
+//     10-20 C temperature rise (IPC-2221 estimate; thinner copper carries
+//     less), so WIRING_MA is 3 A for the whole board, D1 Mini included. The
+//     board is wrapped in tinsel, so don't push this. To go higher, first
+//     reinforce the 5 V and GND runs (tin them heavily, or solder 22 AWG
+//     wire along them, or bridge parallel tracks), then raise WIRING_MA and
+//     set the supply's own current limit (CC) to match.
 #define SUPPLY_MA       10000  // rated supply current (30 V 10 A bench supply, set to 5 V)
-#define RESERVE_MA        250  // D1 Mini (WiFi bursts), wiring and margin
-#define WIRING_MA        4000  // shared 5 V feed on the board (assumed)
+#define WIRING_MA        3000  // total the board's 5 V feed (veroboard tracks) can carry
+#define RESERVE_MA        250  // D1 Mini (WiFi bursts) and margin, taken out of the feed
 #define DEVICE_MAX_MA    2500  // per device: JST-SM 3 A rating, derated
-#define LED_BUDGET_MA    (((SUPPLY_MA - RESERVE_MA) < WIRING_MA) ? (SUPPLY_MA - RESERVE_MA) : WIRING_MA)
+#define FEED_MA          ((SUPPLY_MA < WIRING_MA) ? SUPPLY_MA : WIRING_MA)
+#define LED_BUDGET_MA    (FEED_MA - RESERVE_MA)
 #define MA_PER_CHANNEL     20  // full-scale current of one colour channel
 #define MA_IDLE_PER_PIXEL   1  // quiescent current of one pixel
 

@@ -43,8 +43,8 @@ D1 Mini label → ESP8266 GPIO, as defined by the ESP8266 Arduino core's `pins_a
 This supply can output up to **30 V**, six times what the LEDs and the D1 Mini tolerate. Set it up before connecting the sign, and never leave it where the voltage knob can be bumped:
 
 1. With **nothing connected**, set the output to **5.0 V** and confirm with a multimeter (the front display is only as good as its calibration).
-2. If it has a current-limit (CC) control, set it to about **4.5–5 A**, a little above the firmware's budget below. A 10 A source does not protect thin wire or small connectors; it will happily overheat them.
-3. Fit an **inline fuse** (about 5 A, fast-blow) in the positive lead to the sign, whatever the supply does. For extra protection of the 3 A connectors, a resettable fuse of about 2.5–3 A in each LED power lead is a cheap option.
+2. If it has a current-limit (CC) control, set it to about **3.3–3.5 A**, just above the firmware's total (see below). A 10 A source does not protect veroboard tracks, thin wire or small connectors; it will happily overheat them. In a short circuit a CC limit set this low also keeps the fault current within what the tracks can survive briefly.
+3. Fit an **inline fuse of about 3.15 A** in the positive lead to the sign, whatever the supply does. It must be sized for the weakest part, the veroboard track, not for the supply. For extra protection of the 3 A connectors, a resettable fuse of about 2.5 A in each LED power lead is a cheap option.
 4. Switch the output off (or the supply off), connect the sign, then switch on. Check polarity at the screw terminal: the board's protection against a reversed supply is **to be confirmed** (see [circuit.md](circuit.md)).
 5. The supply's current display now lets you **measure the real draw** and compare it with the firmware's estimate.
 
@@ -66,8 +66,8 @@ Before each frame the firmware estimates the current from the pixel data and sca
 
 ```
 Per device   : matrix <= DEVICE_MAX_MA (2500 mA),  strip chain <= DEVICE_MAX_MA (2500 mA)
-Combined     : matrix + strip <= lower of ( SUPPLY_MA - RESERVE_MA ,  WIRING_MA )
-                               = lower of ( 10000 - 250 ,  4000 )  =  4000 mA   (defaults)
+Combined     : matrix + strip <= lower of ( SUPPLY_MA ,  WIRING_MA ) - RESERVE_MA
+                               = lower of ( 10000 ,  3000 ) - 250  =  2750 mA   (defaults)
 ```
 
 With this supply it is the **wiring** that limits, not the supply:
@@ -76,7 +76,8 @@ With this supply it is the **wiring** that limits, not the supply:
 |---|---|---|
 | LED leads | 22 AWG (stated by the builder) | Comfortable at 2.5 A. |
 | LED connectors | JST-SM, **3 A per contact** (stated by the builder) | The 5 V and GND contacts each carry the device's whole current, so each device is held to **2.5 A** (about 80 % of the rating). If the 50-pixel string is powered through the 60-pixel strip's connector, the whole 110-pixel chain is held to that 2.5 A. |
-| Shared 5 V feed (screw terminal, board rails, red 2-pin connectors) | **not checked** | `WIRING_MA` = 4 A is a cautious assumption. Raise it only after confirming the rating of these parts, and set the supply's current limit to match. |
+| **Veroboard copper tracks** carrying 5 V and GND (stated by the builder) | about **2.5–3 A** for one unreinforced track (estimate, see below) | **The weakest link.** `WIRING_MA` is **3 A for the whole board**, including the D1 Mini (`RESERVE_MA`, 250 mA), leaving **2.75 A for the LEDs**. |
+| Screw terminal, red 2-pin connectors | not checked | Typical blue 2-way terminals are rated well above 3 A. The red connectors' type is unconfirmed. |
 
 The numbers are estimates (20 mA per colour channel, 1 mA idle per pixel), not measurements. Until the real draw is measured, keep the brightness pot below maximum and feel the leads and connectors for heat after a few minutes at full brightness.
 
@@ -89,6 +90,26 @@ Good practice used (or to use) with long WS2812 runs:
 - A small series resistor (~330–470 Ω) in each data line close to the first pixel (the board has two resistors in this area — to be confirmed).
 - Power the strips from the 5 V rail directly (the photos show two-pin red JST leads that appear to do this — to be confirmed), not through the D1 Mini's USB port.
 - Common ground between the D1 Mini and every strip.
+
+### Veroboard power tracks
+
+Plain stripboard copper is usually 35 µm (1 oz) and a 2.54 mm-pitch strip is about 2 mm wide, but the holes leave a neck of only about 1.0–1.2 mm. The IPC-2221 trace formula gives roughly:
+
+| Neck width | 10 °C rise | 20 °C rise | 30 °C rise |
+|---|---|---|---|
+| 1.2 mm, 35 µm copper | 2.7 A | 3.7 A | 4.4 A |
+| 1.0 mm, 35 µm copper | 2.4 A | 3.2 A | 3.9 A |
+| 1.2 mm, 18 µm copper (cheap boards) | | 2.3 A | |
+
+This is an estimate for a clean, intact, single track. It ignores poor solder joints and a tight, enclosed, tinsel-covered position, so the firmware's 3 A total is deliberately cautious.
+
+**To use more than about 3 A, reinforce the high-current runs first** (from the screw terminal to the LED connectors, on both 5 V and GND):
+
+1. Solder a length of 22 AWG (or thicker) wire along each track, tacked at every few holes, **or**
+2. Bridge several adjacent tracks in parallel for 5 V and for GND, **or**
+3. At minimum, tin the tracks heavily with solder (helps, but adds less than the other two).
+
+Then raise `WIRING_MA` in the sketch, raise the supply's current limit and the fuse to match, and check the board for heat at full brightness. Each LED device stays capped at 2.5 A by its 3 A JST-SM connector regardless.
 
 ## Logic level
 

@@ -56,13 +56,14 @@ Please fill these in from the physical board, then delete this list.
 4. **Capacitors**: electrolytic value and voltage (typical 470–1000 µF / 10 V), and what the ceramic discs decouple.
 5. **Trimmer value** (the marking is hard to read; 10 kΩ is typical) and what it is wired between (3V3 and GND?) so that the wiper stays within the 0–3.3 V `A0` range.
 6. **Wire colours** for each connector (data / 5 V / GND) per LED product.
-7. **Reverse-polarity protection** at the screw terminal: does a diode block a reversed supply? (Matters more now that the source can deliver 10 A.)
-8. **Is the 5 V from the screw terminal the only supply?** Both the USB-A breakout and the LED power leads appear to hang off the same 5 V rail.
+7. **Power tracks**: which tracks carry 5 V and GND from the screw terminal to the LED connectors, how many run in parallel, and whether any are reinforced with solder or wire (they are plain veroboard copper; see [hardware.md](hardware.md#veroboard-power-tracks)).
+8. **Reverse-polarity protection** at the screw terminal: does a diode block a reversed supply? (Matters more now that the source can deliver 10 A.)
+9. **Is the 5 V from the screw terminal the only supply?** Both the USB-A breakout and the LED power leads appear to hang off the same 5 V rail.
 
 When these are known, this page should gain a proper schematic (KiCad or an SVG export) and a veroboard layout drawing.
 
 ## Safety notes
 
-- The bench supply can output 30 V. Set and check it at **5.0 V with nothing connected** before attaching the sign (see [hardware.md](hardware.md#power)). Use an inline fuse (about 5 A) and heat-shrink exposed joints; a 10 A source will not protect thin wire.
+- The bench supply can output 30 V. Set and check it at **5.0 V with nothing connected** before attaching the sign (see [hardware.md](hardware.md#power)). Use an inline fuse of about 3.15 A (sized for the veroboard track, the weakest part) and heat-shrink exposed joints; a 10 A source will not protect tracks or thin wire.
 - Never power the LEDs through the D1 Mini USB port. Use the supply rail.
 - Always connect GND before the data line when hot-plugging a pixel strip.
