@@ -11,7 +11,7 @@
 | 5 | USB-to-DIP adapter, USB 2.0 4-pin female (6-pack) | Used as a USB-A socket to feed power to the D1 Mini | [Amazon UK](https://www.amazon.co.uk/dp/B07MPYF2YV) |
 | 6 | StarTech 6 in (15 cm) micro-USB cable, A to Micro-B | Links the USB-A breakout to the D1 Mini | [Amazon UK](https://www.amazon.co.uk/dp/B003YKX6WM) |
 | 7 | Custom veroboard | Sockets for the D1 Mini, connectors, protection diodes, capacitors, resistors, trimmer pot, slide switch, push button, 2-way screw terminal | — |
-| 8 | 5 V 3 A power supply | Feeds the board's screw terminal | — |
+| 8 | DC bench power supply, variable 0–30 V, 10 A, 4-digit LED display, with leads, **set to 5 V** | Feeds the board's screw terminal. See [Power](#power) for setup and safety. | [Amazon UK](https://www.amazon.co.uk/dp/B083SC2NP1) |
 | 9 | Orange mounting plate with four black standoffs | The veroboard sits on the standoffs. Plate material and standoff size to be confirmed. | — |
 | 10 | White frame and silver tinsel garland | Frame holds the matrix; tinsel is wrapped over the LED strips. Frame material to be confirmed. | — |
 
@@ -34,19 +34,45 @@ D1 Mini label → ESP8266 GPIO, as defined by the ESP8266 Arduino core's `pins_a
 
 | Item | Value |
 |---|---|
-| Supply | 5 V, 3 A |
+| Supply | Variable DC bench supply, 0–30 V, 10 A, 4-digit display, **set to 5.0 V** (specs from the product title; see the note below) |
 | Pixels | 256 (matrix) + 60 (strip) + 50 (string) = **366** |
-| Worst case, all white, full brightness | 366 × 60 mA ≈ **22 A** — not achievable on a 3 A supply |
+| Worst case, all white, full brightness | 366 × 60 mA ≈ **22 A**, more than even this supply can deliver |
 
-The sign never needs anything close to that, but the margin is thinner than it looks. Estimates for the current firmware at **full pot brightness**:
+### Setting up the bench supply
+
+This supply can output up to **30 V**, six times what the LEDs and the D1 Mini tolerate. Set it up before connecting the sign, and never leave it where the voltage knob can be bumped:
+
+1. With **nothing connected**, set the output to **5.0 V** and confirm with a multimeter (the front display is only as good as its calibration).
+2. If it has a current-limit (CC) control, set it to about **4.5–5 A**, a little above the firmware's budget below. A 10 A source does not protect thin wire or small connectors; it will happily overheat them.
+3. Fit an **inline fuse** (about 5 A, fast-blow) in the positive lead to the sign, whatever the supply does.
+4. Switch the output off (or the supply off), connect the sign, then switch on. Check polarity at the screw terminal: the board's protection against a reversed supply is **to be confirmed** (see [circuit.md](circuit.md)).
+5. The supply's current display now lets you **measure the real draw** and compare it with the firmware's estimate.
+
+> The Amazon page for this supply could not be read when this was written, so only what the product title states (variable, 30 V, 10 A, 4-digit LED display, supplied leads) is recorded. Check the manual for the current-limit control, over-voltage / short-circuit protection and the output connectors. The supplied leads are probably not suited to a permanent installation; terminate them with ferrules or a proper connector for the board's screw terminal.
+
+### What the sign needs
+
+Estimates for the firmware at **full pot brightness** (not measurements):
 
 | Load | Estimate |
 |---|---|
 | Strip chain (110 px), typical colour-wheel patterns (about one full channel per pixel ≈ 20 mA) | ≈ 2 A |
 | Matrix showing white text (several dozen lit pixels × up to 60 mA) | ≈ 2–4 A |
-| Both together | can exceed 3 A |
+| Both together | up to roughly 4–6 A |
 
-The firmware now includes a shared **power limiter**: before each frame it estimates the current from the pixel data and scales the frame down if the combined matrix + strip load would exceed `SUPPLY_MA - RESERVE_MA` (3000 − 250 mA by default; constants at the top of the sketch). The numbers are estimates (20 mA per colour channel, 1 mA idle per pixel), not measurements, so until you have measured the real draw it is sensible to **keep the brightness pot below maximum** and watch the supply for heat or voltage sag. If you use a different supply, change `SUPPLY_MA`.
+### Firmware power limiter
+
+Before each frame the firmware estimates the current from the pixel data and scales the frame down if the combined matrix + strip load would exceed the **LED budget**:
+
+```
+LED budget = lower of ( SUPPLY_MA - RESERVE_MA ,  WIRING_MA )
+           = lower of ( 10000 - 250 ,  4000 )  =  4000 mA   (defaults)
+```
+
+The constants are at the top of the sketch. The budget is the lower of what the supply can deliver and what the board, connectors and LED leads can carry, and with this supply it is the **wiring** that limits. `WIRING_MA` (4 A) is a cautious assumption: the wire gauge and the connector ratings (the 3-pin and red 2-pin JST connectors, the screw terminal and the veroboard tracks) have not been checked. Raise it only after confirming them, and set the supply's current limit to match. The numbers are estimates (20 mA per colour channel, 1 mA idle per pixel). Until the real draw is measured, keep the brightness pot below maximum and watch for heat in the leads and connectors.
+
+At several amps a 5 V rail droops along thin leads, and whites turn yellow-pink toward the end of a long run. If you see that, feed 5 V into the far end of the strip chain as well.
+
 
 Good practice used (or to use) with long WS2812 runs:
 

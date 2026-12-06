@@ -82,5 +82,5 @@ To change the message, edit `MESSAGE` near the top of the sketch.
 | Won't boot, or enters flash mode after power-up | `D3`/`D4` are boot-strapping pins; something is pulling them low at reset |
 | Matrix shows scrambled or mirrored text | Check the layout flags in the `Adafruit_NeoMatrix` constructor against how the matrix is oriented |
 | Random flicker or wrong colours at the start of a strip | 3.3 V data into 5 V pixels is marginal; add a level shifter and a series resistor |
-| Resets or dims when bright | Supply overloaded; turn the brightness down (see the power notes in [hardware.md](hardware.md)) |
+| Resets or dims when bright | Supply or leads overloaded, or voltage drop along the leads; check the supply is set to 5.0 V, turn the brightness down, and see the power notes in [hardware.md](hardware.md#power) |
 | OTA port doesn't appear | Different subnet/VLAN, firewall blocking UDP 5353 (mDNS), or the sign isn't on WiFi |

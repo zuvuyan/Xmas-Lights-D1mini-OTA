@@ -17,7 +17,7 @@ Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the
 - A **trimmer potentiometer** sets overall brightness (smoothed, so it doesn't flicker).
 - A **push button** randomises the matrix text colour while held.
 - **Wireless firmware updates** via ArduinoOTA (hostname `xmas8266`, port 8266), with an optional password.
-- A shared **power limiter** keeps the estimated load within the supply's rating.
+- A shared **power limiter** keeps the estimated load within a safe budget for the supply and wiring.
 - The lights run even if WiFi is down; the sign reconnects on its own.
 - Both the matrix and the strip are driven without blocking, using the Adafruit "multitasking" pattern (`millis()`-based updates, no `delay()` in the main loop).
 
@@ -30,7 +30,7 @@ Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the
 | 60 px WS2812E strip + 50 px string (110 px chained) | data on `D4` |
 | Brightness trimmer pot | wiper to `A0` |
 | Push button | `D0` to GND |
-| Power | 5 V, 3 A supply to a screw terminal on the board |
+| Power | 30 V 10 A variable bench supply **set to 5 V**, to a screw terminal on the board ([setup and safety](docs/hardware.md#power)) |
 
 Full parts list, pin map and power notes: **[docs/hardware.md](docs/hardware.md)**.
 Wiring (drafted from photos, with open questions marked): **[docs/circuit.md](docs/circuit.md)**.

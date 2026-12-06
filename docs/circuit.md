@@ -10,7 +10,7 @@
 
 ```mermaid
 flowchart LR
-    PSU["5 V 3 A supply"] --> TERM["2-way screw terminal"]
+    PSU["Bench supply 10 A, set to 5 V<br/>(+ inline fuse)"] --> TERM["2-way screw terminal"]
     TERM --> RAIL["5 V / GND rails<br/>(electrolytic + ceramic caps, protection diode(s))"]
     RAIL -->|"2-pin JST (red)"| LEDPWR["LED power: matrix, strip, string"]
     RAIL --> USBA["USB-A breakout socket"]
@@ -56,12 +56,13 @@ Please fill these in from the physical board, then delete this list.
 4. **Capacitors**: electrolytic value and voltage (typical 470–1000 µF / 10 V), and what the ceramic discs decouple.
 5. **Trimmer value** (the marking is hard to read; 10 kΩ is typical) and what it is wired between (3V3 and GND?) so that the wiper stays within the 0–3.3 V `A0` range.
 6. **Wire colours** for each connector (data / 5 V / GND) per LED product.
-7. **Is the 5 V from the screw terminal the only supply?** Both the USB-A breakout and the LED power leads appear to hang off the same 5 V rail.
+7. **Reverse-polarity protection** at the screw terminal: does a diode block a reversed supply? (Matters more now that the source can deliver 10 A.)
+8. **Is the 5 V from the screw terminal the only supply?** Both the USB-A breakout and the LED power leads appear to hang off the same 5 V rail.
 
 When these are known, this page should gain a proper schematic (KiCad or an SVG export) and a veroboard layout drawing.
 
 ## Safety notes
 
-- 5 V at several amps: use a fuse (or a supply with short-circuit protection) and heat-shrink exposed joints.
+- The bench supply can output 30 V. Set and check it at **5.0 V with nothing connected** before attaching the sign (see [hardware.md](hardware.md#power)). Use an inline fuse (about 5 A) and heat-shrink exposed joints; a 10 A source will not protect thin wire.
 - Never power the LEDs through the D1 Mini USB port. Use the supply rail.
 - Always connect GND before the data line when hot-plugging a pixel strip.

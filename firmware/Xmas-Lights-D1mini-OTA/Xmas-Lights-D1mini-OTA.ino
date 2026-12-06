@@ -81,15 +81,24 @@ uint8_t appliedBrightness = 0; // last value given to setBrightness()
 ///////////////////////////////////////////////////////////////////////////
 // Power limiting
 //
-// 366 pixels at full white could draw ~22 A, far more than the 5 V 3 A supply.
+// 366 pixels at full white could draw ~22 A, more than even the 10 A supply.
 // Before each show() the current is estimated from the pixel data and, if it
 // would exceed the budget, the frame is scaled down. The matrix and the strip
 // chain share one budget: each is limited to what the other is currently using.
 // Estimates are approximate (WS2812B: ~20 mA per colour channel at full, ~1 mA
-// idle per pixel); tune the constants below for your supply.
-#define SUPPLY_MA        3000  // rated supply current
+// idle per pixel); tune the constants below for your hardware.
+//
+// The budget is the LOWER of what the supply can deliver and what the board,
+// connectors and LED leads can safely carry. With the 10 A bench supply the
+// wiring, not the supply, is the limit: a 10 A source can overheat thin wire
+// or small connectors long before it trips. WIRING_MA is a conservative
+// assumption, not a measured or rated value: raise it only after checking the
+// wire gauge and connector ratings, and set the supply's own current limit
+// (CC) to match.
+#define SUPPLY_MA       10000  // rated supply current (30 V 10 A bench supply, set to 5 V)
 #define RESERVE_MA        250  // D1 Mini (WiFi bursts), wiring and margin
-#define LED_BUDGET_MA    (SUPPLY_MA - RESERVE_MA)
+#define WIRING_MA        4000  // what the board, connectors and LED leads can carry (assumed)
+#define LED_BUDGET_MA    (((SUPPLY_MA - RESERVE_MA) < WIRING_MA) ? (SUPPLY_MA - RESERVE_MA) : WIRING_MA)
 #define MA_PER_CHANNEL     20  // full-scale current of one colour channel
 #define MA_IDLE_PER_PIXEL   1  // quiescent current of one pixel
 

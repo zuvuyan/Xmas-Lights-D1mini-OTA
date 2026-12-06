@@ -14,7 +14,7 @@ All of these are addressed in the current firmware. **They are compile-verified 
 | 6 | The button passed a 24-bit colour to a 16-bit RGB565 text colour, giving meaningless colours. | Fixed: converted with `matrix.Color()`. Colours while the button is held will look different (a proper colour wheel). |
 | 7 | WiFi failure looped `ESP.restart()` every 5 s, so with no network the sign never lit. | Fixed: lights start immediately, OTA starts when WiFi connects, reconnection is retried every 30 s. |
 | 8 | No OTA password. | Optional: define `OTAPSK` in `secrets.h`. |
-| 9 | No current limit; full brightness with white text and bright patterns could exceed the 3 A supply. | Added: shared estimated-current limiter (constants at the top of the sketch). **Estimates only. The real draw has not been measured.** |
+| 9 | No current limit; full brightness with white text and bright patterns could exceed the supply or the wiring. (Originally a 5 V 3 A supply; now a 10 A bench supply, where the wiring is the limit.) | Added: shared estimated-current limiter (constants at the top of the sketch). **Estimates only. The real draw has not been measured.** |
 
 ## To verify on the hardware
 
@@ -23,7 +23,7 @@ All of these are addressed in the current firmware. **They are compile-verified 
 - Check the scroll restarts cleanly after "Merry Xmas!" leaves the left edge.
 - Hold the button: the text colour should change; release: it keeps the last colour until the next pass.
 - Power-cycle with the router off: lights should run; once the router is back, `xmas8266` should appear within about 30 s.
-- If you have a USB power meter or bench supply, check the supply current at maximum brightness against `SUPPLY_MA`.
+- Read the bench supply's current display at maximum brightness and compare it with the firmware's estimate and `WIRING_MA` (4 A by default). Check that the leads and JST connectors stay cool at that current before raising `WIRING_MA`.
 
 ## Planned features
 
