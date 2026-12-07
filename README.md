@@ -37,6 +37,7 @@ Videos (720p, no audio): [pattern demo](docs/media/demo-patterns.mp4) · [in the
 | Power | 30 V 10 A variable bench supply **set to 5 V**, to a screw terminal on the board ([setup and safety](docs/hardware.md#power)) |
 
 Full parts list, pin map and power notes: **[docs/hardware.md](docs/hardware.md)**.
+Firmware memory use (flash, RAM and persistent storage): **[docs/systemusage-20261207-1632.txt](docs/systemusage-20261207-1632.txt)**.
 Wiring (drafted from photos, with open questions marked): **[docs/circuit.md](docs/circuit.md)**.
 
 ## Build it

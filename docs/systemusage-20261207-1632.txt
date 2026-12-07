@@ -1,0 +1,64 @@
+System usage: Xmas-Lights-D1mini-OTA
+====================================
+Measured: 2026-12-07 16:32
+Firmware: repository commit b6daa07 (live matrix picture, animations, schedule, web page)
+Board:    D1 Mini (ESP8266), 4 MB flash, ~80 kB RAM
+Build:    arduino-cli, esp8266:esp8266:d1_mini, ESP8266 core 2.7.4,
+          Adafruit NeoPixel 1.15.5, GFX 1.12.6, NeoMatrix 1.3.3, BusIO 1.17.4
+Source:   figures are from the compiler's size report for this build; the free
+          heap figure was read from the running sign's /status page.
+
+PROGRAM MEMORY (flash, the "ROM")
+---------------------------------
+Sketch in flash ........ 378,644 bytes (about 370 kB) of 1,044,464   = 36 %
+  code (IROM) .......... 345,444 bytes
+  fast code (IRAM) ..... 28,016 bytes of 32,768                      = 85 %
+  constants and initial values (RODATA + DATA) ... about 5.2 kB
+Upload file (.bin) ..... 382,800 bytes
+
+Notes
+- The 1,044,464-byte limit comes from the board's partition layout, which
+  keeps two slots for over-the-air (OTA) updates, so a free slot of about
+  1 MB is needed and available.
+- IRAM is mostly the WiFi and core code; it does not grow much with the
+  project's own code.
+- Growth during the 6-7 December 2026 build: about 322 kB at the start, 347 kB
+  with the status page, 377 kB with the animations, 379 kB now.
+
+RAM
+---
+Static (globals, buffers, constants) ... 32,240 bytes of 81,920       = 39 %
+  zeroed variables (BSS) ............... 27,056 bytes
+  constants (RODATA) ................... 3,740 bytes
+  initialised variables (DATA) ......... 1,444 bytes
+Left for the program at run time ....... 49,680 bytes
+Free heap on the running sign .......... about 42 kB, steady (after the WiFi
+                                         stack, web server and OTA take their share)
+
+Main users of static RAM
+- Matrix pixel buffer: 768 bytes (256 pixels x 3)
+- Strip chain pixel buffer: 330 bytes (110 pixels x 3)
+- Twinkle animation state: 512 bytes
+- Animation pictures: about 850 bytes
+- Snowfall state: 64 bytes
+- The web page itself lives in flash, not RAM.
+No sign of a memory leak over the long runs (free heap steady).
+
+EEPROM / PERSISTENT STORAGE (E2)
+--------------------------------
+Used by the sketch ..... none. It does not use EEPROM, LittleFS or SPIFFS.
+- All settings (text, pattern, schedule, tick boxes) are held in RAM only and
+  return to their defaults on every restart, by design.
+- The ESP8266 has no true EEPROM; the core emulates one in a spare flash
+  sector, which this project does not touch.
+- The board layout reserves 1 MB for a file system, unused and available if
+  settings are ever to survive a restart.
+- The WiFi library is believed to keep the network details in its own reserved
+  flash area (the core's default); that only changes if the details change.
+  Not checked on the device.
+- The only flash writes that matter are OTA updates.
+
+HEADROOM
+--------
+About 64 % of program flash and about 60 % of RAM (before the WiFi and web
+server take their share) are free.
