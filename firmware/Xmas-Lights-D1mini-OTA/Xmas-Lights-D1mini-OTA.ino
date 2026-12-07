@@ -1256,6 +1256,8 @@ button{font-size:.9rem;padding:.25rem .6rem}
 .small{color:#8a97a8;font-size:.85rem;margin-top:.8rem}
 </style></head><body>
 <h1>xmas8266 <span id="st" class="small"></span></h1>
+<canvas id="disp" width="320" height="80" style="width:100%;display:block;background:#050608;border-radius:.4rem"></canvas>
+<div class="small" style="margin-top:.3rem">A copy of the matrix as it is right now, refreshed four times a second.</div>
 <h1 style="margin-top:1rem">Schedule</h1>
 <div id="schst" class="small">&hellip;</div>
 <table>
@@ -1337,6 +1339,22 @@ async function tick(){
  try{const r=await fetch('/status',{cache:'no-store'});show(await r.json());$('st').textContent='live';}
  catch(e){$('st').textContent='offline';}
 }
+const DISP_MS=250;
+async function disp(){
+ try{
+  const r=await fetch('/display',{cache:'no-store'});
+  const b=new Uint8Array(await r.arrayBuffer());
+  if(b.length!==768)return;
+  const c=$('disp').getContext('2d');
+  c.shadowBlur=0;c.fillStyle='#050608';c.fillRect(0,0,320,80);
+  for(let i=0;i<256;i++){
+   const x=i%32,y=(i/32)|0,R=b[i*3],G=b[i*3+1],B=b[i*3+2],on=(R|G|B)>0;
+   const col=on?'rgb('+R+','+G+','+B+')':'#14181f';
+   c.shadowBlur=on?6:0;c.shadowColor=col;c.fillStyle=col;
+   c.beginPath();c.arc(x*10+5,y*10+5,4,0,6.2832);c.fill();
+  }
+ }catch(e){}
+}
 $('meter').addEventListener('input',ratio);
 $('rp').addEventListener('click',()=>fetch('/resetpeak',{method:'POST'}).then(tick));
 async function loadMsg(){
@@ -1405,8 +1423,32 @@ async function schSet(){
  }catch(e){$('schmsg').textContent='failed';}
 }
 $('schset').addEventListener('click',schSet);
-loadMsg();loadClk();loadAnim();loadPat();schLoad(true);setInterval(()=>schLoad(false),5000);tick();setInterval(tick,1000);
+loadMsg();loadClk();loadAnim();loadPat();schLoad(true);setInterval(()=>schLoad(false),5000);tick();setInterval(tick,1000);disp();setInterval(disp,DISP_MS);
 </script></body></html>)rawliteral";
+
+// GET /display returns a snapshot of the matrix: 768 bytes, 3 per pixel (red,
+// green, blue), row by row from the top left (x runs 0-31 along each of the 8
+// rows). The colours are the ones the program drew, before the brightness pot
+// is applied (the power limiter's dimming, if any, is still in them).
+void handleDisplay()
+{
+    uint8_t buf[32 * 8 * 3];
+    for (int y = 0; y < 8; y++)
+    {
+        for (int x = 0; x < 32; x++)
+        {
+            // The matrix is wired in columns, zigzag: even columns run down, odd columns run up
+            const uint16_t idx = x * 8 + ((x & 1) ? (7 - y) : y);
+            const uint32_t c = matrix.getPixelColor(idx);
+            const int o = (y * 32 + x) * 3;
+            buf[o]     = (c >> 16) & 0xFF;
+            buf[o + 1] = (c >> 8) & 0xFF;
+            buf[o + 2] = c & 0xFF;
+        }
+    }
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/octet-stream", buf, sizeof(buf));
+}
 
 void handleRoot()
 {
@@ -1674,6 +1716,7 @@ void startWebServer()
     server.on("/animations", HTTP_GET, handleAnimationsGet);
     server.on("/animations", HTTP_POST, handleAnimationsPost);
     server.on("/shown", HTTP_GET, handleShownGet);
+    server.on("/display", HTTP_GET, handleDisplay);
     server.on("/pattern", HTTP_GET, handlePatternGet);
     server.on("/pattern", HTTP_POST, handlePatternPost);
     server.on("/schedule", HTTP_GET, handleScheduleGet);
